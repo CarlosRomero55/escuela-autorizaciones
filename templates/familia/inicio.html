@@ -1,7 +1,20 @@
 {% extends "base.html" %}
 {% block titulo %}Autorizaciones de {{ familia.nombre_familia }}{% endblock %}
+{% block scripts %}<script src="/static/js/familia.js" defer></script>{% endblock %}
 {% block contenido %}
 <h1>Hola, {{ familia.nombre_familia }}</h1>
+
+{# Avisos de salida de hoy: se actualizan solos (static/js/familia.js consulta /f/<token>/salidas). #}
+<section class="avisos" id="avisos" data-url="/f/{{ token }}/salidas" aria-labelledby="t-avisos">
+  <h2 id="t-avisos">Avisos de hoy</h2>
+  <div class="telefono" aria-live="polite">
+    <p class="telefono-cab"><span class="telefono-logo" aria-hidden="true"></span> Escuela demo <span>WhatsApp (simulado)</span></p>
+    <ol class="burbujas" id="burbujas">
+      {% for s in salidas %}<li class="burbuja{% if s.alerta %} alerta{% endif %}" data-id="{{ s.id }}"><p>{{ s.texto }}</p><time>{{ s.hora }}</time></li>{% endfor %}
+    </ol>
+    <p class="telefono-vacio" id="sin-avisos"{% if salidas %} hidden{% endif %}>Cuando su hijo salga de la escuela, aquí llega el aviso con la hora y quién lo retiró.</p>
+  </div>
+</section>
 
 {% if not bloques %}
   <p>Todavía no hay alumnos vinculados a esta familia. Comuníquese con la escuela.</p>
@@ -38,6 +51,11 @@
     {% for adulto in bloque.adultos %}
       <li>{{ adulto.nombre }} ({{ adulto.parentesco }}):
         {% if adulto.estado == "validado" %}<span class="etiqueta validado">Validada por la escuela</span>
+          <form method="post" action="/f/{{ token }}/codigos" class="form-codigo">
+            <input type="hidden" name="alumno_id" value="{{ bloque.alumno.id }}">
+            <input type="hidden" name="adulto_id" value="{{ adulto.id }}">
+            <button type="submit" class="boton boton-secundario">Generar código de recogida</button>
+          </form>
         {% elif adulto.estado == "pendiente" %}<span class="etiqueta pendiente">Pendiente de revisión</span>
         {% else %}<span class="etiqueta rechazado">No aprobada</span>{% endif %}</li>
     {% endfor %}

@@ -32,7 +32,7 @@ METODOS_CON_EFECTO = {"POST", "PUT", "PATCH", "DELETE"}
 CABECERAS_BASE = {
     # Todo se sirve desde el propio dominio: sin CDN, sin scripts ni estilos en línea
     "Content-Security-Policy": (
-        "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; "
+        "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self' 'wasm-unsafe-eval'; font-src 'self'; "
         "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
     ),
     "X-Frame-Options": "DENY",

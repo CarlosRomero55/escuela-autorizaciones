@@ -433,11 +433,12 @@
       const adulto = alumno.adultos.find((x) => x.id === r.adulto_id);
       alumno.salida = r.ocurrida_en;
       await guardar('padron', estado.padron);
-      avisar(`Código correcto. ${alumno.nombre} sale con ${adulto ? adulto.nombre : 'la persona autorizada'}.`);
+      resultado(true, 'Puede salir', `${alumno.nombre} sale con ${adulto ? `${adulto.nombre} (${adulto.parentesco})` : 'la persona autorizada'}.`);
       ir('buscar');
       buscar();
     } catch (e) {
-      avisar(e.red ? 'Sin conexión: no se puede validar el código. Use la lista de autorizados.' : e.message, e.red ? 'ambar' : 'error');
+      if (e.red) avisar('Sin conexión: no se puede validar el código. Use la lista de autorizados.', 'ambar');
+      else resultado(false, 'No entregar', e.message);
     } finally {
       boton.disabled = !estado.enLinea;
       $('codigo').value = '';
@@ -462,33 +463,82 @@
     }, estado.alumno, 'no autorizado');
   }
 
-  // ---------- Escáner QR (si el navegador lo permite) ----------
+  // ---------- Escáner QR ----------
+  // Usa el lector del navegador si existe y, si no (iPhone, computadoras), uno en WebAssembly servido desde
+  // este mismo servidor. Lee dos tipos de QR:
+  //   ALUMNO:<código>            carnet del alumno → abre su ficha
+  //   RECOGIDA:<código>:<123456> el que genera la familia → abre la ficha y valida el código solo
+  let cargaLector = null;
+  function cargarLector() {
+    cargaLector ||= new Promise((ok, mal) => {
+      const s = document.createElement('script');
+      s.src = '/static/vendor/barcode-detector/barcode-detector.js';
+      s.onload = ok; s.onerror = mal;
+      document.head.append(s);
+    });
+    return cargaLector;
+  }
+  async function crearDetector() {
+    if ('BarcodeDetector' in window) {
+      try { if ((await window.BarcodeDetector.getSupportedFormats()).includes('qr_code')) return new window.BarcodeDetector({ formats: ['qr_code'] }); } catch (e) { /* respaldo */ }
+    }
+    await cargarLector();
+    const api = window.BarcodeDetectionAPI;
+    api.prepareZXingModule({ overrides: { locateFile: (ruta, prefijo) => (ruta.endsWith('.wasm') ? '/static/vendor/barcode-detector/zxing_reader.wasm' : prefijo + ruta) } });
+    return new api.BarcodeDetector({ formats: ['qr_code'] });
+  }
+
+  function leerValor(valor) {
+    const recogida = /^RECOGIDA:([^:]+):(\d{6})$/i.exec(valor.trim());
+    const codigoAlumno = recogida ? recogida[1] : valor.replace(/^ALUMNO:/i, '').trim();
+    const alumno = padronVigente() && estado.padron.alumnos.find((a) => a.codigo.toLowerCase() === codigoAlumno.toLowerCase());
+    if (!alumno) { resultado(false, 'Código no reconocido', 'El QR no corresponde a un alumno activo de la escuela.'); return; }
+    mostrarAlumno(alumno.id);
+    if (recogida) { $('codigo').value = recogida[2]; $('form-codigo').requestSubmit(); }
+  }
+
   async function escanear() {
     const dialogo = $('escaner');
     const video = $('video');
     let flujo;
     let activo = true;
     dialogo.onclose = () => { activo = false; if (flujo) flujo.getTracks().forEach((t) => t.stop()); };
+    $('escaner-nota').textContent = 'Apunte al QR del carnet o al que muestra la persona que viene a recoger.';
     dialogo.showModal();
     try {
       flujo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
       video.srcObject = flujo;
       await video.play();
-      const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+      const detector = await crearDetector();
       while (activo) {
         const codigos = await detector.detect(video).catch(() => []);
         if (codigos.length) {
-          const valor = codigos[0].rawValue.replace(/^ALUMNO:/i, '').trim();
-          const alumno = padronVigente() && estado.padron.alumnos.find((a) => a.codigo.toLowerCase() === valor.toLowerCase());
+          if (navigator.vibrate) navigator.vibrate(60);
           dialogo.close();
-          if (alumno) mostrarAlumno(alumno.id); else avisar('El código escaneado no corresponde a un alumno activo.', 'error');
+          leerValor(codigos[0].rawValue);
           return;
         }
-        await new Promise((r) => setTimeout(r, 300));
+        await new Promise((r) => setTimeout(r, 250));
       }
     } catch (e) {
       $('escaner-nota').textContent = 'No se pudo usar la cámara. Revise el permiso del navegador o busque por nombre.';
     }
+  }
+
+  // Resultado a pantalla completa: verde (puede salir) o rojo (no entregar). Se cierra al tocar o a los 5 s.
+  function resultado(ok, titulo, detalle) {
+    document.querySelector('.resultado')?.remove();
+    const caja = el('div', `resultado ${ok ? 'resultado-ok' : 'resultado-no'}`);
+    caja.setAttribute('role', 'alertdialog');
+    caja.setAttribute('aria-live', 'assertive');
+    caja.tabIndex = -1;
+    caja.append(icono(ok ? 'bi-check-circle-fill' : 'bi-x-octagon-fill'), el('p', 'resultado-titulo', titulo), el('p', 'resultado-detalle', detalle), el('p', 'resultado-cerrar', 'Toque para continuar'));
+    const cerrar = () => caja.remove();
+    caja.addEventListener('click', cerrar);
+    document.body.append(caja);
+    caja.focus();
+    if (navigator.vibrate) navigator.vibrate(ok ? 120 : [200, 100, 200]);
+    setTimeout(cerrar, 5000);
   }
 
   // ---------- Salir ----------
@@ -520,7 +570,7 @@
     $('boton-salir').addEventListener('click', salir);
     window.addEventListener('online', () => marcarRed(true));
     window.addEventListener('offline', () => marcarRed(false));
-    if ('BarcodeDetector' in window && navigator.mediaDevices) {
+    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
       $('boton-escanear').hidden = false;
       $('boton-escanear').addEventListener('click', escanear);
     }

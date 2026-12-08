@@ -1,6 +1,33 @@
 {% extends "acceso/base.html" %}
-{% block titulo %}Ingresar al portal{% endblock %}
+{% block titulo %}Ingresar al portal{% if usuarios_demo %}
+<details class="card mt-3 demo-detalle"><summary class="card-body py-2">Ver todos los usuarios de prueba y su contraseña</summary>
+<div class="card-body pt-0">
+  <p class="text-secondary pequeno mb-2">Contraseña para todos: <code>{{ demo_password }}</code>. El personal usa verificación en dos pasos: en la demo, el código aparece en pantalla.</p>
+  <ul class="list-unstyled mb-0 pequeno">
+    {% for login, descripcion in usuarios_demo %}<li class="d-flex justify-content-between py-1 border-bottom"><code>{{ login }}</code><span class="text-secondary">{{ descripcion }}</span></li>{% endfor %}
+  </ul>
+</div></details>
+{% endif %}
+{% endblock %}
 {% block contenido %}
+{% if usuarios_demo %}
+<div class="card demo-rapido mb-3"><div class="card-body">
+  <h1 class="h5 mb-1">Entra con un toque</h1>
+  <p class="text-secondary pequeno mb-3">Elige un rol: cada uno ve un portal distinto y solo los datos que le corresponden. Sin contraseña ni código, solo en esta demo.</p>
+  <div class="demo-roles">
+    {% for login, etiqueta, icono in roles_rapidos %}
+    <form method="post" action="/demo/entrar">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="usuario" value="{{ login }}">
+      <button type="submit" class="demo-rol"><i class="bi bi-{{ icono }}" aria-hidden="true"></i><span>{{ etiqueta }}</span></button>
+    </form>
+    {% endfor %}
+    <form method="post" action="/demo/familia">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="demo-rol demo-rol--familia"><i class="bi bi-house-heart" aria-hidden="true"></i><span>Familia</span></button>
+    </form>
+  </div>
+</div></div>
+{% endif %}
 <div class="card"><div class="card-body p-4">
   <h1 class="h4 mb-1">Ingresar al portal</h1>
   <p class="text-secondary mb-4">Use el usuario o correo que le entregó la escuela.</p>
@@ -21,17 +48,12 @@
 </div></div>
 
 {% if usuarios_demo %}
-<div class="card mt-3"><div class="card-body">
-  <h2 class="h6">Usuarios de demostración</h2>
+<details class="card mt-3 demo-detalle"><summary class="card-body py-2">Ver todos los usuarios de prueba y su contraseña</summary>
+<div class="card-body pt-0">
   <p class="text-secondary pequeno mb-2">Contraseña para todos: <code>{{ demo_password }}</code>. El personal usa verificación en dos pasos: en la demo, el código aparece en pantalla.</p>
   <ul class="list-unstyled mb-0 pequeno">
     {% for login, descripcion in usuarios_demo %}<li class="d-flex justify-content-between py-1 border-bottom"><code>{{ login }}</code><span class="text-secondary">{{ descripcion }}</span></li>{% endfor %}
   </ul>
-  <form class="mt-3" method="post" action="/demo/familia">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <button class="btn btn-light w-100" type="submit"><i class="bi bi-house-heart" aria-hidden="true"></i> Ver la página de una familia</button>
-    <p class="text-secondary pequeno mt-2 mb-0">Las familias no tienen usuario: entran con un enlace personal que la escuela les envía. Aquí: autorizaciones, personas que recogen y código de recogida.</p>
-  </form>
-</div></div>
+</div></details>
 {% endif %}
 {% endblock %}

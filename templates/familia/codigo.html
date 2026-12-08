@@ -6,6 +6,7 @@
 
 <section class="tarjeta codigo-grande" aria-live="polite">
   <p>Muestre este código en portería:</p>
+  {% if qr %}<div class="qr-recogida">{{ qr }}</div>{% endif %}
   <p class="numero">{{ codigo }}</p>
   <p class="ayuda">Válido hasta el {{ expira }} ({{ minutos }} minutos). Se usa una sola vez.</p>
 </section>

@@ -140,3 +140,16 @@ dialog video { width: 100%; border-radius: 12px; background: #000; aspect-ratio:
 .aviso.ok { background: var(--ok); }
 .aviso.error { background: var(--rojo); }
 .aviso.ambar { background: #8a5a00; }
+
+/* Resultado de validar un código: a pantalla completa, legible a un metro de distancia */
+.resultado { position: fixed; inset: 0; z-index: 100; display: grid; place-content: center; justify-items: center; gap: .4rem;
+  padding: 2rem; text-align: center; color: #fff; cursor: pointer; animation: resultado-entra .25s ease-out both; }
+.resultado:focus { outline: none; }
+.resultado-ok { background: #17663a; }
+.resultado-no { background: #a1281d; }
+.resultado .bi { font-size: 6rem; line-height: 1; }
+.resultado-titulo { margin: .5rem 0 0; font-size: 2.4rem; font-weight: 800; }
+.resultado-detalle { margin: 0; font-size: 1.25rem; max-width: 26rem; }
+.resultado-cerrar { margin: 1.5rem 0 0; opacity: .75; font-size: .9rem; }
+@keyframes resultado-entra { from { opacity: 0; transform: scale(1.04); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .resultado { animation: none; } }

@@ -97,6 +97,25 @@ def iniciar(db: Session, settings: Settings, request: Request, identificador: st
     return sesion, token
 
 
+def iniciar_demo(db: Session, settings: Settings, request: Request, login: str,
+                 valor_dispositivo: str) -> tuple[Sesion, str]:
+    """Solo con DEMO_MODE: entra como un usuario de prueba sin contraseña ni segundo factor,
+    para que quien llega desde el portafolio recorra cada portal con un toque.
+    Fuera de la demo no existe (la ruta responde 404 antes de llegar aquí)."""
+    if not settings.demo_mode:
+        raise ErrorAcceso("No disponible.", 404)
+    usuario = db.scalar(select(Usuario).where(Usuario.login == login, Usuario.activo.is_(True)))
+    if usuario is None:
+        raise ErrorAcceso("Usuario de prueba no encontrado.", 404)
+    anterior = sesiones.buscar_vigente(db, settings, request)
+    if anterior is not None:
+        sesiones.revocar(anterior)
+    sesion, token = sesiones.crear(db, settings, request, usuario, "completa")
+    _completar(db, settings, request, sesion, valor_dispositivo)
+    db.commit()
+    return sesion, token
+
+
 def sesion_pendiente(db: Session, settings: Settings, request: Request, estado: str) -> Sesion | None:
     sesion = sesiones.buscar_vigente(db, settings, request)
     return sesion if sesion is not None and sesion.estado == estado else None

@@ -298,3 +298,16 @@ details.reentrega[open] > summary { margin-bottom: .75rem; }
   .indicador .icono-circulo { width: 36px; height: 36px; flex: 0 0 36px; font-size: 1rem; }
   .indicador .etiqueta { overflow-wrap: anywhere; }
 }
+
+/* Demo: entrar con un toque */
+.demo-rapido { border: 2px solid var(--ui-primario); }
+.demo-roles { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: .5rem; }
+.demo-roles form { margin: 0; }
+.demo-rol { width: 100%; min-height: 72px; display: grid; place-items: center; gap: .2rem; padding: .55rem .4rem; border: 1px solid #e3e5f0; border-radius: 12px; background: #f7f8fc; color: #1d2030; font-weight: 600; font-size: .88rem; cursor: pointer; transition: border-color .15s, background .15s, transform .15s; }
+.demo-rol i { font-size: 1.35rem; color: var(--ui-primario); }
+.demo-rol:hover { border-color: var(--ui-primario); background: #eef0fd; }
+.demo-rol:active { transform: scale(.97); }
+.demo-rol:focus-visible { outline: 3px solid #f2c14e; outline-offset: 2px; }
+.demo-rol--familia i { color: #c2410c; }
+.demo-detalle summary { cursor: pointer; font-size: .9rem; color: #5d6275; }
+@media (prefers-reduced-motion: reduce) { .demo-rol { transition: none; } }

@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -15,11 +15,13 @@ from app.models import (
     CampanaSalon,
     Familia,
     FamiliaAlumno,
+    Recogida,
     RespuestaAutorizacion,
     TokenAcceso,
 )
 from app.permisos import Actor
 from app.routers.admin import GESTION, autor_de, exigir
+from app.tiempo import TZ_ESCUELA
 from app.tiempo import ahora as _ahora
 from app.tiempo import aware as _aware
 from app.tiempo import local as _local
@@ -98,6 +100,40 @@ def _campana_aplica(db: Session, campana: Campana, alumno: Alumno) -> bool:
 ENLACE_NO_VALIDO = "Este enlace no es válido o ya expiró. Pida a la escuela un enlace nuevo."
 
 
+def _salidas_de_hoy(db: Session, alumnos: list[Alumno]) -> list[dict]:
+    """Retiros registrados hoy (hora de Ecuador) para los alumnos de la familia, del más reciente al más antiguo."""
+    inicio = _ahora().astimezone(TZ_ESCUELA).replace(hour=0, minute=0, second=0, microsecond=0)
+    ids = {a.id: a for a in alumnos}
+    if not ids:
+        return []
+    filas = db.scalars(select(Recogida).where(Recogida.alumno_id.in_(ids), Recogida.ocurrida_en >= inicio)
+                       .order_by(Recogida.ocurrida_en.desc())).all()
+    salidas = []
+    for r in filas:
+        adulto = db.get(AdultoAutorizado, r.adulto_id) if r.adulto_id else None
+        alumno = ids[r.alumno_id]
+        nombre = alumno.nombre.split(" ")[0]
+        hora = _local(r.ocurrida_en, "%H:%M")
+        if r.no_autorizado:
+            texto = f"Escuela demo: una persona no autorizada intentó retirar a {nombre} a las {hora}. {nombre} sigue en la escuela. Coordinación se comunicará con usted."
+        else:
+            quien = f"{adulto.nombre} ({adulto.parentesco})" if adulto else "una persona autorizada"
+            texto = f"Escuela demo: {nombre} salió a las {hora} con {quien}. Si no reconoce esta salida, llame de inmediato a la escuela."
+        salidas.append({"id": r.id, "alumno": alumno.nombre, "hora": hora, "alerta": bool(r.no_autorizado), "texto": texto})
+    return salidas
+
+
+@publico.get("/{token}/salidas")
+def salidas_json(token: str, request: Request, db: Session = Depends(get_db)):
+    """Para la página de la familia: se consulta cada pocos segundos y muestra el aviso apenas portería registra la salida."""
+    familia = _familia_del_enlace(request, db, token)
+    if familia is None:
+        return JSONResponse({"detail": "no encontrado"}, status_code=404)
+    alumnos = db.scalars(select(Alumno).join(FamiliaAlumno, FamiliaAlumno.alumno_id == Alumno.id)
+                         .where(FamiliaAlumno.familia_id == familia.id)).all()
+    return JSONResponse({"salidas": _salidas_de_hoy(db, list(alumnos))}, headers={"Cache-Control": "no-store"})
+
+
 @publico.get("/{token}", response_class=HTMLResponse)
 def inicio(token: str, request: Request, db: Session = Depends(get_db)):
     familia = _familia_del_enlace(request, db, token)
@@ -144,7 +180,8 @@ def inicio(token: str, request: Request, db: Session = Depends(get_db)):
     return templates.TemplateResponse(
         request,
         "familia/inicio.html",
-        {"token": token, "familia": familia, "bloques": bloques, "max_adultos": MAX_ADULTOS_POR_ALUMNO},
+        {"token": token, "familia": familia, "bloques": bloques, "max_adultos": MAX_ADULTOS_POR_ALUMNO,
+         "salidas": _salidas_de_hoy(db, list(alumnos)), "ahora": _ahora()},
     )
 
 

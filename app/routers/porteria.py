@@ -1,7 +1,9 @@
 from datetime import UTC, datetime, time, timedelta
 
+import segno
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
+from markupsafe import Markup
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
@@ -460,7 +462,11 @@ def generar_codigo(
     registrar(db, usuario_id=None, accion="generar_codigo", entidad="adulto_autorizado", entidad_id=adulto.id,
               cambio={"alumno_id": alumno.id}, ip=_ip(request))
     db.commit()
+    # QR con el alumno y el código: portería lo escanea y valida sin escribir nada
+    qr = Markup(segno.make(f"RECOGIDA:{alumno.codigo_interno}:{codigo}", error="m")
+                .svg_inline(scale=6, border=2, omitsize=True, title="Código QR de recogida"))
     return templates.TemplateResponse(request, "familia/codigo.html", {
+        "qr": qr,
         "codigo": codigo,
         "adulto": adulto,
         "alumno": alumno,

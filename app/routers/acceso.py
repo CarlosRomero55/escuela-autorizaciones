@@ -9,23 +9,35 @@ import segno
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from markupsafe import Markup
-from sqlalchemy import or_, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session
 
-from app import crypto, security, sesiones
+from app import crypto, security, services, sesiones
 from app.auth import (
     ErrorAcceso,
     emitir_token_cuenta,
     enrolar_en_acceso,
     establecer_password,
     iniciar,
+    iniciar_demo,
     preparar_enrolamiento,
     sesion_pendiente,
     token_cuenta_valido,
     verificar_totp,
 )
 from app.db import get_db
-from app.models import Alumno, EnvioSaliente, FamiliaAlumno, Grado, Salon, TokenAcceso, Usuario
+from app.models import (
+    Alumno,
+    Campana,
+    CampanaSalon,
+    EnvioSaliente,
+    FamiliaAlumno,
+    Grado,
+    RespuestaAutorizacion,
+    Salon,
+    TokenAcceso,
+    Usuario,
+)
 from app.permisos import requiere_totp
 from app.tiempo import ahora
 from app.web import render_publico, verificar_csrf, volver
@@ -43,6 +55,18 @@ USUARIOS_DEMO = [
     ("consejeria", "Consejería"),
     ("auditor", "Auditoría"),
     ("porteria", "Portería"),
+]
+
+
+# Botones "Entra con un toque" (solo demo): usuario, etiqueta e icono de Bootstrap Icons.
+ROLES_RAPIDOS = [
+    ("admin", "Administración", "gear"),
+    ("rector", "Rector", "building"),
+    ("docente", "Docente", "easel"),
+    ("porteria", "Portería", "door-open"),
+    ("sofia", "Coordinación", "clipboard-check"),
+    ("representante", "Representante", "people"),
+    ("estudiante", "Estudiante", "backpack"),
 ]
 
 
@@ -78,6 +102,7 @@ def _pantalla_ingreso(request: Request, **extra):
     status = extra.pop("status_code", 200)
     return render_publico(request, "acceso/ingresar.html", {
         "usuarios_demo": USUARIOS_DEMO if settings.demo_mode else None,
+        "roles_rapidos": ROLES_RAPIDOS if settings.demo_mode else None,
         "demo_password": settings.demo_password, **extra,
     }, status_code=status)
 
@@ -280,6 +305,44 @@ def login_antiguo():
     return RedirectResponse("/ingresar", status_code=301)
 
 
+LOGINS_DEMO = {login for login, _ in USUARIOS_DEMO}
+
+
+def _abrir_campana_demo(db: Session) -> bool:
+    """Solo en modo demo: abre una salida pedagógica de 7 días para los salones desde 5.º,
+    para que siempre haya una autorización por firmar."""
+    from app.seed import TEXTO_DEMO
+
+    autor = db.scalar(select(Usuario.id).where(Usuario.login == "sofia")) or db.scalar(select(Usuario.id).limit(1))
+    salones = db.scalars(select(Salon.id).join(Grado, Grado.id == Salon.grado_id).where(Grado.orden >= 5)).all()
+    if autor is None or not salones:
+        return False
+    campana = Campana(titulo="Salida pedagógica al Parque Histórico", tipo="salida", texto_legal=TEXTO_DEMO,
+                      descripcion="Visita guiada de medio día. Transporte contratado por la escuela.",
+                      texto_hash=services.hash_texto(TEXTO_DEMO), fecha_limite=ahora() + timedelta(days=7),
+                      creado_por=autor)
+    db.add(campana)
+    db.flush()
+    db.add_all(CampanaSalon(campana_id=campana.id, salon_id=s) for s in salones)
+    db.flush()
+    return True
+
+
+@router.post("/demo/entrar", dependencies=[Depends(verificar_csrf)])
+def demo_entrar(request: Request, usuario: str = Form(""), db: Session = Depends(get_db)):
+    """Solo en la demo pública: entrar con un toque como uno de los usuarios de prueba."""
+    settings = request.app.state.settings
+    if not settings.demo_mode or usuario not in LOGINS_DEMO:
+        raise HTTPException(status_code=404)
+    valor = _valor_dispositivo(request)
+    try:
+        _, token = iniciar_demo(db, settings, request, usuario, valor)
+    except ErrorAcceso as e:
+        raise HTTPException(status_code=e.status_code) from e
+    destino = "/porteria/" if usuario == "porteria" else "/portal"
+    return _con_sesion(volver(destino), request, token, valor)
+
+
 @router.post("/demo/familia", dependencies=[Depends(verificar_csrf)])
 def demo_familia(request: Request, db: Session = Depends(get_db)):
     """Solo en la demo pública: abre la página de una familia ficticia sin que el visitante
@@ -287,10 +350,22 @@ def demo_familia(request: Request, db: Session = Depends(get_db)):
     settings = request.app.state.settings
     if not settings.demo_mode:
         raise HTTPException(status_code=404)
-    familia_id = db.scalar(
-        select(FamiliaAlumno.familia_id).join(Alumno, Alumno.id == FamiliaAlumno.alumno_id)
-        .join(Salon, Salon.id == Alumno.salon_id).join(Grado, Grado.id == Salon.grado_id)
-        .where(Grado.orden >= 5).order_by(FamiliaAlumno.familia_id).limit(1))
+    base = (select(FamiliaAlumno.familia_id).join(Alumno, Alumno.id == FamiliaAlumno.alumno_id)
+            .join(Salon, Salon.id == Alumno.salon_id).join(Grado, Grado.id == Salon.grado_id)
+            .where(Grado.orden >= 5))
+    # Se prefiere una familia con una autorización todavía sin responder, para que el visitante
+    # pueda firmarla. Al azar, para que visitantes distintos no se pisen la misma.
+    # correlate_except: Alumno y Campana vienen de las consultas de afuera, no son tablas nuevas.
+    sin_respuesta = ~exists().where(RespuestaAutorizacion.campana_id == Campana.id,
+                                    RespuestaAutorizacion.alumno_id == Alumno.id).correlate_except(RespuestaAutorizacion)
+    pendiente = exists().where(
+        CampanaSalon.salon_id == Alumno.salon_id, Campana.id == CampanaSalon.campana_id, Campana.fecha_limite > ahora(),
+        sin_respuesta).correlate_except(CampanaSalon, Campana)
+    familia_id = db.scalar(base.where(pendiente).order_by(func.random()).limit(1))
+    if familia_id is None and _abrir_campana_demo(db):
+        # Las autorizaciones de la demo vencen o los visitantes ya las firmaron todas: se abre una nueva.
+        familia_id = db.scalar(base.where(pendiente).order_by(func.random()).limit(1))
+    familia_id = familia_id or db.scalar(base.order_by(FamiliaAlumno.familia_id).limit(1))
     if familia_id is None:
         raise HTTPException(status_code=404)
     token = security.generate_token()

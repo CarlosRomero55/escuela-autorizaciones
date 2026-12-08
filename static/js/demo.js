@@ -18,8 +18,9 @@ iniciarKit({
   recorrido: enAcceso
     ? [
         { titulo: 'Sistema escolar de demostración', texto: 'Una escuela ficticia con portales para administración, docentes, portería, familias y más. Todos los datos son inventados.' },
-        { selector: '.acceso-caja .card.mt-3 ul', titulo: 'Entra con cualquier rol', texto: 'Cada usuario ve un portal distinto y solo los datos que le corresponden. La contraseña de prueba está arriba; el código de dos pasos aparece en pantalla.' },
-        { selector: 'form[action="/demo/familia"] button', titulo: 'La vista de una familia', texto: 'Las familias entran con un enlace personal: firman autorizaciones y generan el código de un solo uso para recoger a su hijo.' },
+        { selector: '.demo-roles', titulo: 'Entra con un toque', texto: 'Elige un rol: administración, rector, docente, portería… Cada uno ve un portal distinto y solo los datos que le corresponden.' },
+        { selector: '.demo-rol--familia', titulo: 'La vista de una familia', texto: 'Las familias entran con un enlace personal: firman autorizaciones, deciden quién retira a su hijo y reciben el aviso cuando sale.' },
+        { selector: '.demo-roles form:nth-child(4) .demo-rol', titulo: 'Portería con la cámara', texto: 'El guardia escanea el QR que muestra quien viene a retirar al alumno: en verde puede salir, en rojo no. Funciona incluso sin internet.' },
         final,
       ]
     : enFamilia
