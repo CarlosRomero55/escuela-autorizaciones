@@ -1,0 +1,129 @@
+/* Kit de demo: barra, recorrido y avisos en vivo. Toma el color de acento de cada demo (--kit-acento). */
+:root {
+  --kit-tinta: #15191f;
+  --kit-tinta-2: #232a33;
+  --kit-texto: #f3f5f7;
+  --kit-suave: #b7c0ca;
+  --kit-ambar: #f2c14e;
+  --kit-alto: 40px;
+}
+
+/* ---------- Barra superior ---------- */
+.kit-barra {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  min-height: var(--kit-alto);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  padding: .3rem .75rem;
+  background: var(--kit-tinta);
+  color: var(--kit-texto);
+  font: 500 .85rem/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+.kit-barra__nota { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kit-barra__nota span { color: var(--kit-suave); }
+.kit-barra__acciones { display: flex; align-items: center; gap: .35rem; flex: none; }
+.kit-barra__btn {
+  display: inline-flex; align-items: center; gap: .35rem;
+  min-height: 32px; padding: 0 .6rem;
+  border: 1px solid #3a434e; border-radius: 6px;
+  background: transparent; color: var(--kit-texto); font: inherit; cursor: pointer;
+}
+.kit-barra__btn:hover { background: var(--kit-tinta-2); }
+.kit-barra__btn:focus-visible, .kit-barra__cta:focus-visible, .kit-btn:focus-visible, .kit-paso__cerrar:focus-visible, .kit-aviso__accion:focus-visible {
+  outline: 3px solid var(--kit-ambar); outline-offset: 2px;
+}
+.kit-vivo__punto { width: .55rem; height: .55rem; border-radius: 50%; background: #6b7682; }
+.kit-vivo[aria-pressed="true"] .kit-vivo__punto { background: #3ddc84; box-shadow: 0 0 0 3px rgb(61 220 132 / .25); }
+.kit-barra__cta {
+  display: inline-flex; align-items: center; min-height: 32px; padding: 0 .8rem;
+  border-radius: 6px; background: var(--kit-ambar); color: #1b1505;
+  font-weight: 700; text-decoration: none; white-space: nowrap;
+}
+.kit-barra__cta:hover { background: #f7d06e; }
+
+/* El kit ocupa el lugar del aviso original: las vistas que lo vuelven a dibujar no lo duplican. */
+body.con-kit .demo-banner, body.con-kit .banner { display: none; }
+
+@media (max-width: 720px) {
+  .kit-barra { padding: .3rem .5rem; gap: .4rem; }
+  .kit-barra__nota span, .kit-txt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .kit-barra__btn { width: 34px; padding: 0; justify-content: center; }
+  .kit-barra__cta { padding: 0 .6rem; font-size: .8rem; }
+}
+
+/* ---------- Recorrido ---------- */
+.kit-foco {
+  position: fixed; z-index: 2000; pointer-events: none;
+  border-radius: 10px;
+  box-shadow: 0 0 0 3px var(--kit-ambar), 0 0 0 9999px rgb(10 12 16 / .55);
+  transition: left .25s ease, top .25s ease, width .25s ease, height .25s ease;
+}
+.kit-foco--sin-objetivo { left: 50% !important; top: 50% !important; width: 0 !important; height: 0 !important; box-shadow: 0 0 0 9999px rgb(10 12 16 / .55); }
+.kit-paso {
+  position: fixed; z-index: 2001;
+  width: min(340px, calc(100vw - 24px));
+  padding: 1rem 1.1rem .9rem;
+  border-radius: 12px;
+  background: #fff; color: #1b1f24;
+  box-shadow: 0 18px 50px -12px rgb(0 0 0 / .45);
+  font: 400 .95rem/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  transition: opacity .15s ease;
+}
+.kit-paso--cargando { opacity: 0; }
+.kit-paso__contador { display: block; font-size: .78rem; color: #5b6570; margin-bottom: .2rem; }
+.kit-paso__titulo { margin: 0 1.5rem .35rem 0; font-size: 1.05rem; line-height: 1.25; }
+.kit-paso__titulo:focus { outline: none; }
+.kit-paso__texto { margin: 0 0 .9rem; color: #343b43; }
+.kit-paso__acciones { display: flex; justify-content: flex-end; gap: .5rem; }
+.kit-paso__cerrar {
+  position: absolute; top: .45rem; right: .5rem; width: 32px; height: 32px;
+  border: 0; border-radius: 6px; background: transparent; font-size: 1.3rem; line-height: 1; color: #5b6570; cursor: pointer;
+}
+.kit-btn {
+  min-height: 38px; padding: 0 1rem; border: 0; border-radius: 7px;
+  background: var(--kit-tinta); color: #fff; font: 600 .9rem/1 system-ui, sans-serif; cursor: pointer;
+}
+.kit-btn--sec { background: #eef1f4; color: #1b1f24; }
+.kit-btn:disabled { opacity: .45; cursor: default; }
+
+/* ---------- Avisos en vivo ---------- */
+.kit-avisos {
+  position: fixed; left: 1rem; bottom: 1rem; z-index: 1500;
+  display: flex; flex-direction: column; gap: .5rem; max-width: min(380px, calc(100vw - 2rem));
+}
+.kit-aviso {
+  display: flex; align-items: center; gap: .6rem;
+  padding: .65rem .8rem; border-radius: 10px;
+  background: var(--kit-tinta); color: var(--kit-texto);
+  font: 500 .88rem/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  box-shadow: 0 10px 30px -10px rgb(0 0 0 / .5);
+  animation: kit-entrar .25s ease both;
+}
+.kit-aviso__punto { flex: none; width: .55rem; height: .55rem; border-radius: 50%; background: #3ddc84; }
+.kit-aviso--warn .kit-aviso__punto { background: var(--kit-ambar); }
+.kit-aviso--info .kit-aviso__punto { background: #6cb4ff; }
+.kit-aviso__accion {
+  margin-left: auto; flex: none; min-height: 30px; padding: 0 .6rem;
+  border: 1px solid #3a434e; border-radius: 6px; background: transparent; color: var(--kit-ambar);
+  font: 600 .82rem/1 system-ui, sans-serif; cursor: pointer;
+}
+@keyframes kit-entrar { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .kit-foco, .kit-paso { transition: none; }
+  .kit-aviso { animation: none; }
+}
+@media print {
+  .kit-barra, .kit-avisos, .kit-paso, .kit-foco { display: none !important; }
+}
+@media (forced-colors: active) {
+  .kit-foco { outline: 3px solid Highlight; }
+}
+
+/* La barra ocupa exactamente el alto que las demos reservan para su aviso. */
+.kit-barra { height: var(--kit-alto); }
+body.con-kit { --banner-h: var(--kit-alto); }

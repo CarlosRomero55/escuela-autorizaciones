@@ -1,0 +1,25 @@
+# Mantiene despierta la demo de Render (plan gratuito) en horario de oficina de Ecuador,
+# para que quien llega desde LinkedIn no espere un minuto a que arranque.
+# Pide un archivo estático (no toca la base): no gasta horas de cómputo de Neon.
+# Horario: lunes a sábado, 08:00–20:00 de Ecuador (UTC-5) = 13:00–00:59 UTC.
+name: Mantener despierta la demo
+
+on:
+  schedule:
+    - cron: '*/10 13-23 * * 1-6'
+    - cron: '*/10 0 * * 2-7'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  despertar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Pedir un archivo estático
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 120 --retry 2 --retry-delay 10 \
+            https://escuela-demo.onrender.com/static/estilo.css)
+          echo "Respuesta: $code"
+          test "$code" = 200

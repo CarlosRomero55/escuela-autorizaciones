@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/static/vendor/bootstrap/bootstrap.min.css">
   <link rel="stylesheet" href="/static/vendor/bootstrap-icons/bootstrap-icons.min.css">
   <link rel="stylesheet" href="/static/css/app.css">
+  {% if demo %}<link rel="stylesheet" href="/static/css/demo-kit.css">{% endif %}
 </head>
 <body>
   <a class="saltar visually-hidden-focusable" href="#contenido">Saltar al contenido</a>
@@ -111,5 +112,6 @@
   <script src="/static/vendor/bootstrap/bootstrap.bundle.min.js"></script>
   <script src="/static/vendor/htmx/htmx.min.js"></script>
   <script src="/static/js/app.js"></script>
+  {% if demo %}<script type="module" src="/static/js/demo.js"></script>{% endif %}
 </body>
 </html>
