@@ -5,14 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block titulo %}Autorizaciones escolares{% endblock %}</title>
   <link rel="stylesheet" href="/static/estilo.css">
+  <link rel="stylesheet" href="/static/css/familia.css">
+  {% set demo = request.app.state.settings.demo_mode %}
+  {% if demo %}<link rel="stylesheet" href="/static/css/demo-kit.css">{% endif %}
 </head>
-<body>
+<body class="familia">
   <header class="encabezado">
+    <span class="encabezado__logo" aria-hidden="true"></span>
     <strong>Autorizaciones escolares</strong>
     <span class="demo">Demostración con datos ficticios</span>
   </header>
   <main>
     {% block contenido %}{% endblock %}
   </main>
+  {% if demo %}<script type="module" src="/static/js/demo.js"></script>{% endif %}
 </body>
 </html>

@@ -1,0 +1,44 @@
+/* Páginas de familias: mismo sistema que los portales (índigo), pensado primero para el celular.
+   Se carga después de estilo.css y solo ajusta el aspecto; la estructura y la accesibilidad no cambian. */
+body.familia {
+  --acento: #4f5bd5;
+  --ok: #1e7a45;
+  --texto: #1d2030;
+  background: #f4f5fb;
+  color: var(--texto);
+}
+.familia .encabezado {
+  align-items: center;
+  background: #fff;
+  border-bottom: 1px solid #e3e5f0;
+  box-shadow: 0 1px 2px rgb(29 32 48 / .05);
+}
+.familia .encabezado__logo {
+  width: 32px; height: 32px; border-radius: 10px; flex: none;
+  background: linear-gradient(135deg, #4f5bd5, #7b5cd6);
+}
+.familia .demo { color: #5d6275; }
+.familia main { max-width: 40rem; padding: 1.25rem 1rem 2.5rem; }
+.familia h1 { font-size: 1.6rem; line-height: 1.2; margin: .5rem 0 1rem; letter-spacing: -.01em; }
+.familia .tarjeta {
+  background: #fff;
+  border: 1px solid #e3e5f0;
+  border-radius: 14px;
+  padding: 1.1rem 1.25rem 1.25rem;
+  box-shadow: 0 1px 2px rgb(29 32 48 / .04), 0 4px 16px rgb(29 32 48 / .05);
+}
+.familia .tarjeta h2 { margin: 0 0 .25rem; font-size: 1.2rem; }
+.familia .tarjeta h3 { margin: 1.1rem 0 .25rem; font-size: .95rem; color: #5d6275; font-weight: 600; }
+.familia .lista li { border-bottom-color: #eceef5; display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .6rem; }
+.familia .lista li:last-child { border-bottom: 0; }
+.familia .lista .titulo, .familia .lista .plazo { flex-basis: 100%; }
+.familia .etiqueta { border: 0; border-radius: 999px; padding: .15rem .65rem; font-weight: 600; background: #eef0f6; color: #444a5e; }
+.familia .etiqueta.ok, .familia .etiqueta.validado { background: #e4f4ea; color: #1e6b3d; }
+.familia .etiqueta.pendiente { background: #fdf1dc; color: #8a5300; }
+.familia .etiqueta.rechazado { background: #fbe6e3; color: #a3261d; }
+.familia .boton { border-radius: 10px; font-weight: 600; }
+.familia .boton:hover { background: #3f4ac2; }
+.familia .boton:focus-visible, .familia a:focus-visible { outline: 3px solid #f2c14e; outline-offset: 2px; }
+.familia .formulario { margin-top: 1rem; padding: 1rem; border-radius: 12px; background: #f7f8fc; }
+.familia .formulario h4 { margin: 0 0 .25rem; }
+.familia .ayuda { color: #5d6275; }
