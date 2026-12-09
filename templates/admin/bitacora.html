@@ -3,6 +3,13 @@
 {% block titulo %}Bitácora{% endblock %}
 {% block contenido %}
 {{ encabezado("Bitácora de auditoría", "Solo lectura: nadie puede modificarla ni borrarla." ~ (" Sus consultas también quedan registradas." if actor.rol == "auditor" else "")) }}
+{% if integridad.integra %}
+<div class="alert alert-success integridad" role="status"><i class="bi bi-link-45deg" aria-hidden="true"></i>
+  <span><strong>Cadena íntegra.</strong> Se revisaron {{ integridad.revisados }} registros encadenados: ninguno fue cambiado ni borrado.</span></div>
+{% else %}
+<div class="alert alert-danger integridad" role="alert"><i class="bi bi-exclamation-octagon-fill" aria-hidden="true"></i>
+  <span><strong>La cadena está rota en el registro {{ integridad.primer_error_id }}.</strong> Alguien cambió o borró registros directamente en la base de datos. Avise al responsable de seguridad.</span></div>
+{% endif %}
 <form method="get" action="/admin/bitacora" class="d-flex gap-2 mb-3 ancho-lectura">
   <label class="visually-hidden" for="accion">Acción</label>
   <select id="accion" name="accion" class="form-select"><option value="">Todas las acciones</option>{% for a in acciones %}<option value="{{ a }}"{% if a == accion %} selected{% endif %}>{{ a }}</option>{% endfor %}</select>

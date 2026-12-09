@@ -10,7 +10,7 @@
   <div class="telefono" aria-live="polite">
     <p class="telefono-cab"><span class="telefono-logo" aria-hidden="true"></span> Escuela demo <span>WhatsApp (simulado)</span></p>
     <ol class="burbujas" id="burbujas">
-      {% for s in salidas %}<li class="burbuja{% if s.alerta %} alerta{% endif %}" data-id="{{ s.id }}"><p>{{ s.texto }}</p><time>{{ s.hora }}</time></li>{% endfor %}
+      {% for s in salidas %}<li class="burbuja{% if s.alerta %} alerta{% endif %}" data-id="{{ s.id }}"><p>{{ s.texto }}</p>{% if not s.alerta %}{% if s.reportada %}<span class="reportada">Alerta enviada a la escuela</span>{% else %}<button type="button" class="no-autorice" data-id="{{ s.id }}">Yo no autoricé esto</button>{% endif %}{% endif %}<time>{{ s.hora }}</time></li>{% endfor %}
     </ol>
     <p class="telefono-vacio" id="sin-avisos"{% if salidas %} hidden{% endif %}>Cuando su hijo salga de la escuela, aquí llega el aviso con la hora y quién lo retiró.</p>
   </div>
@@ -21,7 +21,7 @@
 {% endif %}
 
 {% for bloque in bloques %}
-<section class="tarjeta">
+<section class="tarjeta" id="alumno-{{ bloque.alumno.id }}">
   <h2>{{ bloque.alumno.nombre }}</h2>
 
   <h3>Autorizaciones</h3>
@@ -45,47 +45,40 @@
     <p>No hay autorizaciones pendientes.</p>
   {% endif %}
 
-  <h3>Personas autorizadas a recoger</h3>
+  <h3>Quién puede retirar a {{ bloque.alumno.nombre.split()[0] }}</h3>
   {% if bloque.adultos %}
-    <ul class="lista">
-    {% for adulto in bloque.adultos %}
-      <li>{{ adulto.nombre }} ({{ adulto.parentesco }}):
-        {% if adulto.estado == "validado" %}<span class="etiqueta validado">Validada por la escuela</span>
+    <ul class="personas">
+    {% for a in bloque.adultos %}
+      <li class="persona{% if a.estado == 'rechazado' %} persona--fuera{% endif %}">
+        {% if a.foto_clave %}<img class="persona__foto" src="/f/{{ token }}/fotos/{{ a.id }}" alt="" width="56" height="56" loading="lazy">
+        {% else %}<span class="persona__foto persona__foto--vacia" aria-hidden="true"></span>{% endif %}
+        <div class="persona__datos">
+          <p class="persona__nombre">{{ a.nombre }} <span>· {{ a.parentesco }}</span></p>
+          <p class="persona__vigencia">{% if a.temporal %}Solo el {{ a.dia }}{% else %}Permanente{% endif %}</p>
+          {% if a.estado == "validado" %}<span class="etiqueta validado">Aprobada por la escuela</span>
+          {% elif a.estado == "pendiente" %}<span class="etiqueta pendiente">Firmada · la escuela la está revisando</span>
+          {% elif a.estado == "por_firmar" %}<span class="etiqueta">Falta su firma</span>
+          {% else %}<span class="etiqueta rechazado">{{ a.motivo_rechazo or "No aprobada" }}</span>{% endif %}
+        </div>
+        <div class="persona__acciones">
+          {% if a.estado == "validado" and a.usable_hoy %}
           <form method="post" action="/f/{{ token }}/codigos" class="form-codigo">
             <input type="hidden" name="alumno_id" value="{{ bloque.alumno.id }}">
-            <input type="hidden" name="adulto_id" value="{{ adulto.id }}">
+            <input type="hidden" name="adulto_id" value="{{ a.id }}">
             <button type="submit" class="boton boton-secundario">Generar código de recogida</button>
           </form>
-        {% elif adulto.estado == "pendiente" %}<span class="etiqueta pendiente">Pendiente de revisión</span>
-        {% else %}<span class="etiqueta rechazado">No aprobada</span>{% endif %}</li>
+          {% elif a.estado == "por_firmar" %}
+          <a class="boton boton-secundario" href="/f/{{ token }}/autorizaciones/{{ a.id }}/firmar">Firmar</a>
+          {% endif %}
+        </div>
+      </li>
     {% endfor %}
     </ul>
   {% else %}
-    <p>Aún no ha registrado a nadie.</p>
+    <p>Aún no ha autorizado a nadie.</p>
   {% endif %}
-
-  {% if bloque.puede_agregar_adulto %}
-  <form method="post" action="/f/{{ token }}/adultos" class="formulario">
-    <input type="hidden" name="alumno_id" value="{{ bloque.alumno.id }}">
-    <h4>Agregar persona autorizada</h4>
-    <label>Nombre completo
-      <input name="nombre" required minlength="3" maxlength="120" autocomplete="name">
-    </label>
-    <label>Parentesco
-      <input name="parentesco" required minlength="2" maxlength="40">
-    </label>
-    <label>Teléfono (opcional)
-      <input name="telefono" maxlength="20" inputmode="tel">
-    </label>
-    <label>Número de documento (opcional)
-      <input name="documento" maxlength="20" inputmode="numeric">
-    </label>
-    <p class="ayuda">La escuela revisará la persona antes de que pueda recoger al alumno.</p>
-    <button type="submit" class="boton">Registrar</button>
-  </form>
-  {% else %}
-    <p class="ayuda">Ya hay {{ max_adultos }} personas registradas para este alumno.</p>
-  {% endif %}
+  <a class="boton" href="/f/{{ token }}/autorizar?alumno_id={{ bloque.alumno.id }}">Autorizar a alguien</a>
+  <p class="ayuda">Para un familiar que lo retira siempre, o para alguien que lo retira solo un día. La escuela revisa cada solicitud antes de que valga.</p>
 </section>
 {% endfor %}
 {% endblock %}

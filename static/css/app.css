@@ -311,3 +311,28 @@ details.reentrega[open] > summary { margin-bottom: .75rem; }
 .demo-rol--familia i { color: #c2410c; }
 .demo-detalle summary { cursor: pointer; font-size: .9rem; color: #5d6275; }
 @media (prefers-reduced-motion: reduce) { .demo-rol { transition: none; } }
+
+/* ---------- Revisión de personas autorizadas ---------- */
+.solicitudes { display: grid; gap: 1rem; }
+.solicitud { display: grid; grid-template-columns: 160px 1fr; gap: 1.25rem; padding: 1.1rem; }
+.solicitud--bloqueada { border-color: #e4a7a3; }
+.solicitud__foto img, .solicitud__sin-foto { width: 160px; height: 160px; border-radius: 14px; object-fit: cover; background: #eef0f6; }
+.solicitud__sin-foto { display: grid; place-content: center; text-align: center; color: #6b7088; }
+.solicitud__sin-foto i { font-size: 2.5rem; }
+.solicitud__datos { display: grid; gap: .3rem; margin: 0 0 .75rem; }
+.solicitud__datos > div { display: grid; grid-template-columns: 6.5rem 1fr; gap: .5rem; }
+.solicitud__datos dt { font-weight: 500; color: #6b7088; }
+.solicitud__datos dd { margin: 0; }
+.firma--ok { color: #1e6b3d; font-weight: 600; }
+.firma--escuela { color: #2a4a8a; }
+.firma--simulada { color: #8a5300; }
+.firma--falta { color: #6b7088; }
+.firma--alterada { color: #a3261d; font-weight: 600; }
+.solicitud__acciones { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.solicitud__rechazo { display: flex; gap: .5rem; flex: 1 1 18rem; }
+@media (max-width: 575.98px) {
+  .solicitud { grid-template-columns: 1fr; }
+  .solicitud__foto img, .solicitud__sin-foto { width: 100%; height: auto; aspect-ratio: 1; max-width: 260px; }
+}
+.integridad { display: flex; align-items: center; gap: .6rem; }
+.integridad i { font-size: 1.4rem; }

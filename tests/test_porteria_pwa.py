@@ -27,9 +27,13 @@ def test_padron_trae_solo_lo_minimo_y_queda_en_la_bitacora(app, session_factory)
     assert datetime.fromisoformat(datos["vence_en"]) > datetime.fromisoformat(datos["generado_en"])
     [fila] = datos["alumnos"]
     assert fila["id"] == alumno["id"] and fila["codigo"] == "A-001" and fila["salida"] is None
-    # Solo personas validadas; sin teléfono, documento ni evidencia
+    # Solo personas validadas; sin teléfono ni documento completo: solo sus últimos 4 caracteres para
+    # compararlos con la cédula física, y el enlace a la foto (que se pide aparte, con conexión)
     assert [a["nombre"] for a in fila["adultos"]] == ["Adulta Ficticia"]
-    assert set(fila["adultos"][0]) == {"id", "nombre", "parentesco", "temporal", "desde", "hasta"}
+    assert set(fila["adultos"][0]) == {"id", "nombre", "parentesco", "temporal", "desde", "hasta", "ultimos4", "foto"}
+    assert fila["adultos"][0]["ultimos4"] is None or len(fila["adultos"][0]["ultimos4"]) == 4
+    assert "telefono" not in str(datos) and "documento" not in str(datos)
+    assert fila["restricciones"] == []
     with session_factory() as db:
         assert db.scalar(select(BitacoraAuditoria).where(BitacoraAuditoria.accion == "descargar_padron")) is not None
 

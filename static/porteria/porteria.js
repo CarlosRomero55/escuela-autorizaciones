@@ -18,7 +18,7 @@
 
   const $ = (id) => document.getElementById(id);
   const estado = {
-    padron: null, salon: null, alumno: null, cola: [], enviando: false, espera: 5000,
+    padron: null, salon: null, alumno: null, verificacion: null, cola: [], enviando: false, espera: 5000,
     reintento: null, sesionVencida: false, enLinea: navigator.onLine,
   };
 
@@ -80,7 +80,7 @@
 
   function ir(vista) {
     for (const s of document.querySelectorAll('.vista')) s.hidden = s.id !== `vista-${vista}`;
-    const pestana = ['alumno', 'protocolo'].includes(vista) ? 'buscar' : vista;
+    const pestana = ['alumno', 'protocolo', 'verificar'].includes(vista) ? 'buscar' : vista;
     for (const b of document.querySelectorAll('.pestanas button')) {
       if (b.dataset.ir === pestana) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     }
@@ -237,6 +237,15 @@
     $('alumno-iniciales').textContent = iniciales(alumno.nombre);
     $('alumno-nombre').textContent = alumno.nombre;
     $('alumno-salon').textContent = `${alumno.salon} · ${alumno.codigo}`;
+    const custodia = $('alumno-custodia');
+    const restricciones = alumno.restricciones || [];
+    custodia.hidden = restricciones.length === 0;
+    if (restricciones.length) {
+      const texto = el('div');
+      texto.append(el('strong', '', 'Restricción de custodia. No entregar a:'));
+      for (const r of restricciones) texto.append(el('span', 'd-block', `${r.nombre}${r.ultimos4 ? ` (cédula termina en ${r.ultimos4})` : ''}`));
+      custodia.replaceChildren(icono('bi-shield-exclamation'), texto);
+    }
     const salida = $('alumno-salida');
     salida.hidden = !alumno.salida;
     if (alumno.salida) {
@@ -258,7 +267,7 @@
       const boton = el('button', 'boton boton-primario', 'Entregar');
       boton.type = 'button';
       boton.addEventListener('click', () => confirmarEntrega(alumno, adulto));
-      item.append(el('span', 'avatar', iniciales(adulto.nombre)), cuerpo, boton);
+      item.append(foto(adulto), cuerpo, boton);
       lista.append(item);
     }
     $('codigo').value = '';
@@ -266,14 +275,48 @@
     ir('alumno');
   }
 
+  // Foto registrada de la persona (solo con conexión; sin red quedan sus iniciales)
+  function foto(adulto, clase = 'avatar') {
+    const inic = el('span', clase, iniciales(adulto.nombre));
+    if (!adulto.foto || !estado.enLinea) return inic;
+    const img = el('img', `${clase} foto`);
+    img.alt = '';
+    img.src = adulto.foto;
+    img.onerror = () => img.replaceWith(inic);
+    return img;
+  }
+
+  // Compara los últimos 4 de la cédula física con los registrados (también sin conexión)
+  const mismos4 = (escrito, esperado) => escrito.trim().toUpperCase() === String(esperado).toUpperCase();
+
   function confirmarEntrega(alumno, adulto) {
     const dialogo = $('confirmar');
     $('confirmar-texto').textContent = `${alumno.nombre} (${alumno.salon}) sale con ${adulto.nombre}, ${adulto.parentesco}.`;
+    const img = $('confirmar-foto');
+    img.hidden = !(adulto.foto && estado.enLinea);
+    if (!img.hidden) img.src = adulto.foto;
+    const pide = Boolean(adulto.ultimos4);
+    $('confirmar-cedula').hidden = !pide;
+    $('confirmar-sin-cedula').hidden = pide;
+    $('confirmar-ultimos4').value = '';
+    $('confirmar-error').textContent = '';
+    dialogo.querySelector('form').onsubmit = (ev) => {
+      if (ev.submitter?.value !== 'si' || !pide) return;
+      if (!mismos4($('confirmar-ultimos4').value, adulto.ultimos4)) {
+        ev.preventDefault();
+        $('confirmar-error').textContent = 'La cédula no coincide con la registrada. No entregue al alumno.';
+        $('confirmar-ultimos4').select();
+      }
+    };
     dialogo.returnValue = '';
     dialogo.onclose = () => {
-      if (dialogo.returnValue === 'si') registrar('recogida', '/api/porteria/recogidas', { alumno_id: alumno.id, adulto_id: adulto.id }, alumno, adulto.nombre);
+      if (dialogo.returnValue !== 'si') return;
+      const datos = { alumno_id: alumno.id, adulto_id: adulto.id };
+      if (pide) datos.documento_ultimos4 = $('confirmar-ultimos4').value.trim().toUpperCase();
+      registrar('recogida', '/api/porteria/recogidas', datos, alumno, adulto.nombre);
     };
     dialogo.showModal();
+    if (pide) $('confirmar-ultimos4').focus();
   }
 
   // ---------- Cola de envío ----------
@@ -419,6 +462,8 @@
   }
 
   // ---------- Código de la familia (solo en línea) ----------
+  // Paso 1: el servidor confirma el código y dice quién viene (sin gastarlo). Paso 2: se compara la cara
+  // con la foto, se piden los últimos 4 de la cédula, se toma la foto de la entrega y recién se entrega.
   async function validarCodigo(evento) {
     evento.preventDefault();
     const alumno = estado.alumno;
@@ -427,15 +472,23 @@
     const boton = $('form-codigo').querySelector('button');
     boton.disabled = true;
     try {
-      const r = await pedir('/api/porteria/recogidas/validar-codigo', {
-        method: 'POST', body: JSON.stringify({ alumno_id: alumno.id, codigo, sync_id: nuevoId() }),
+      const v = await pedir('/api/porteria/recogidas/verificar-codigo', {
+        method: 'POST', body: JSON.stringify({ alumno_id: alumno.id, codigo }),
       });
-      const adulto = alumno.adultos.find((x) => x.id === r.adulto_id);
-      alumno.salida = r.ocurrida_en;
-      await guardar('padron', estado.padron);
-      resultado(true, 'Puede salir', `${alumno.nombre} sale con ${adulto ? `${adulto.nombre} (${adulto.parentesco})` : 'la persona autorizada'}.`);
-      ir('buscar');
-      buscar();
+      estado.verificacion = { ...v, codigo, foto: null };
+      const img = $('verificar-foto');
+      img.hidden = !v.foto;
+      $('verificar-sin-foto').hidden = Boolean(v.foto);
+      if (v.foto) img.src = v.foto;
+      $('verificar-nombre').textContent = v.nombre;
+      $('verificar-detalle').textContent = `${v.parentesco}${v.temporal ? ' · autorizada solo por hoy' : ''} · retira a ${alumno.nombre}`;
+      $('campo-cedula').hidden = !v.pide_cedula;
+      $('ultimos4').value = '';
+      $('ultimos4').required = v.pide_cedula;
+      $('evidencia-vista').hidden = true;
+      $('boton-foto').innerHTML = '<i class="bi bi-camera" aria-hidden="true"></i> Tomar foto';
+      ir('verificar');
+      if (v.pide_cedula) $('ultimos4').focus({ preventScroll: true });
     } catch (e) {
       if (e.red) avisar('Sin conexión: no se puede validar el código. Use la lista de autorizados.', 'ambar');
       else resultado(false, 'No entregar', e.message);
@@ -443,6 +496,90 @@
       boton.disabled = !estado.enLinea;
       $('codigo').value = '';
     }
+  }
+
+  async function entregarConCodigo(evento) {
+    evento.preventDefault();
+    const v = estado.verificacion;
+    const alumno = estado.alumno;
+    if (!v || !alumno) return;
+    const cuerpo = { alumno_id: alumno.id, codigo: v.codigo, sync_id: nuevoId() };
+    if (v.pide_cedula) {
+      const escrito = $('ultimos4').value.trim();
+      if (!/^[0-9A-Za-z]{4}$/.test(escrito)) { avisar('Ingrese los últimos 4 dígitos de la cédula.', 'error'); return; }
+      cuerpo.documento_ultimos4 = escrito.toUpperCase();
+    }
+    if (v.foto) cuerpo.foto = v.foto;
+    const boton = $('boton-entregar-codigo');
+    boton.disabled = true;
+    try {
+      const r = await pedir('/api/porteria/recogidas/validar-codigo', { method: 'POST', body: JSON.stringify(cuerpo) });
+      alumno.salida = r.ocurrida_en;
+      await guardar('padron', estado.padron);
+      estado.verificacion = null;
+      resultado(true, 'Puede salir', `${alumno.nombre} sale con ${v.nombre} (${v.parentesco}).`);
+      ir('buscar');
+      $('busqueda').value = '';
+      buscar();
+    } catch (e) {
+      if (e.red) avisar('Sin conexión: no se pudo registrar. Intente de nuevo.', 'ambar');
+      else {
+        resultado(false, 'No entregar', e.message);
+        if (e.estado === 409 || e.estado === 404) { estado.verificacion = null; ir('alumno'); }
+      }
+    } finally {
+      boton.disabled = false;
+    }
+  }
+
+  // ---------- Foto de quien retira ----------
+  // Cámara trasera del teléfono; se guarda un cuadrado de 480 px en JPEG. Sin cámara, se usa el selector de archivos.
+  function tomarFoto() {
+    if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) return elegirArchivo();
+    return new Promise((resolver) => {
+      const dialogo = $('camara-foto');
+      const video = $('camara-video');
+      let flujo = null;
+      let listo = null;
+      const terminar = (valor) => { listo = valor; dialogo.close(); };
+      dialogo.onclose = () => { if (flujo) flujo.getTracks().forEach((t) => t.stop()); resolver(listo); };
+      $('camara-cancelar').onclick = () => terminar(null);
+      $('camara-capturar').onclick = () => {
+        const lado = Math.min(video.videoWidth, video.videoHeight);
+        if (!lado) return;
+        const lienzo = document.createElement('canvas');
+        lienzo.width = lienzo.height = 480;
+        lienzo.getContext('2d').drawImage(video, (video.videoWidth - lado) / 2, (video.videoHeight - lado) / 2, lado, lado, 0, 0, 480, 480);
+        terminar(lienzo.toDataURL('image/jpeg', 0.82));
+      };
+      dialogo.showModal();
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }).then((f) => {
+        flujo = f;
+        video.srcObject = f;
+        return video.play();
+      }).catch(() => { terminar(null); elegirArchivo().then(resolver); });
+    });
+  }
+  function elegirArchivo() {
+    return new Promise((resolver) => {
+      const entrada = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', capture: 'environment' });
+      entrada.onchange = () => {
+        const f = entrada.files[0];
+        if (!f) { resolver(null); return; }
+        const lector = new FileReader();
+        lector.onload = () => resolver(lector.result);
+        lector.readAsDataURL(f);
+      };
+      entrada.click();
+    });
+  }
+  async function fotoDeEntrega() {
+    const dato = await tomarFoto();
+    if (!dato || !estado.verificacion) return;
+    estado.verificacion.foto = dato;
+    $('evidencia-vista').src = dato;
+    $('evidencia-vista').hidden = false;
+    $('boton-foto').innerHTML = '<i class="bi bi-arrow-repeat" aria-hidden="true"></i> Repetir foto';
   }
 
   // ---------- Persona no autorizada ----------
@@ -563,6 +700,9 @@
     for (const b of document.querySelectorAll('[data-ir]')) b.addEventListener('click', () => ir(b.dataset.ir === 'alumno' && estado.alumno ? 'alumno' : b.dataset.ir));
     $('busqueda').addEventListener('input', buscar);
     $('form-codigo').addEventListener('submit', validarCodigo);
+    $('form-verificar').addEventListener('submit', entregarConCodigo);
+    $('boton-foto').addEventListener('click', fotoDeEntrega);
+    $('boton-no-es').addEventListener('click', () => { estado.verificacion = null; abrirProtocolo(); });
     $('boton-no-autorizado').addEventListener('click', abrirProtocolo);
     $('form-incidente').addEventListener('submit', registrarIncidente);
     $('boton-sincronizar').addEventListener('click', () => { estado.espera = 5000; sincronizar(); });

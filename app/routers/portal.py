@@ -87,6 +87,8 @@ def inicio(w: Web = Depends(web)):
             "incidentes": db.scalar(select(func.count()).select_from(Incidente)
                                     .where(Incidente.creado_en >= momento - timedelta(days=7))),
         }
+        from app.routers.admin_entregas import alertas_abiertas
+        datos["alertas_familias"] = alertas_abiertas(db)
     elif actor.rol == "docente":
         asignaciones = db.execute(
             select(SalonMateriaDocente, Salon).join(Salon, Salon.id == SalonMateriaDocente.salon_id)

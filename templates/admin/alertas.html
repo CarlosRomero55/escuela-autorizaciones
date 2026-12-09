@@ -1,0 +1,37 @@
+{% extends "layout.html" %}
+{% from "_macros.html" import encabezado, vacio %}
+{% block titulo %}Alertas de familias{% endblock %}
+{% block contenido %}
+{{ encabezado("Alertas de familias", "Cuando una familia pulsa «Yo no autoricé esto» en el aviso de salida, aparece aquí. Llame de inmediato al número registrado de la familia.") }}
+<div class="solicitudes">
+{% for rep, rec, alumno, adulto, parentesco, familia, telefono in filas %}
+  <article class="card solicitud{% if not rep.atendido_en %} solicitud--bloqueada{% endif %}">
+    <div class="solicitud__foto">
+      {% set ev = evidencias.get(rec.id) %}
+      {% if ev %}<img src="/admin/evidencias/{{ ev.id }}" alt="Foto tomada en portería al entregar a {{ alumno }}" width="160" height="160" loading="lazy">
+      {% else %}<div class="solicitud__sin-foto"><i class="bi bi-camera" aria-hidden="true"></i><span>Sin foto de portería</span></div>{% endif %}
+    </div>
+    <div class="solicitud__cuerpo">
+      <h2 class="h5 mb-1">{% if rep.atendido_en %}<span class="badge text-bg-secondary">Atendida</span>{% else %}<span class="badge text-bg-danger">Sin atender</span>{% endif %}
+        {{ alumno }}</h2>
+      <dl class="solicitud__datos">
+        <div><dt>Salió</dt><dd>{{ rec.ocurrida_en | local }}{% if adulto %} con <strong>{{ adulto }}</strong> ({{ parentesco }}){% elif rec.no_autorizado %} · intento no autorizado{% endif %}</dd></div>
+        <div><dt>Reportó</dt><dd>{{ familia }} · {{ rep.creado_en | local }}</dd></div>
+        <div><dt>Teléfono</dt><dd>{{ telefono or "No registrado" }}</dd></div>
+        {% if rep.nota %}<div><dt>Nota</dt><dd>{{ rep.nota }}</dd></div>{% endif %}
+      </dl>
+      {% if not rep.atendido_en %}
+      <form method="post" action="/admin/alertas/{{ rep.id }}/atendida" class="solicitud__rechazo">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label class="visually-hidden" for="nota-{{ rep.id }}">Qué se hizo</label>
+        <input class="form-control" id="nota-{{ rep.id }}" name="nota" maxlength="500" placeholder="Qué se hizo (p. ej., se llamó a la madre; era el abuelo)">
+        <button class="btn btn-primary">Marcar como atendida</button>
+      </form>
+      {% endif %}
+    </div>
+  </article>
+{% else %}
+  <div class="card">{{ vacio("bi-bell", "No hay alertas de familias.") }}</div>
+{% endfor %}
+</div>
+{% endblock %}

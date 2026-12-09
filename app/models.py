@@ -34,7 +34,8 @@ ROLES = (
     "auditor", "porteria", "representante", "estudiante",
 )
 TIPOS_CAMPANA = ("salida", "vacuna", "evento", "otro")
-ESTADOS_ADULTO = ("pendiente", "validado", "rechazado")
+# por_firmar: la familia la pidió pero aún no la firmó con su llave de acceso; la escuela no la ve hasta entonces
+ESTADOS_ADULTO = ("por_firmar", "pendiente", "validado", "rechazado")
 DECISIONES = ("aceptada", "rechazada")
 ESTADOS_SESION = ("pendiente_totp", "enrolar_totp", "completa")
 ESTADOS_MATRICULA = ("activa", "retirada", "finalizada")
@@ -421,6 +422,92 @@ class AdultoAutorizado(Base):
     temporal: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     evidencia: Mapped[str | None] = mapped_column(Text, nullable=True)
     validado_por: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
+    # Foto de la persona: clave en el almacén de archivos, contenido cifrado (o "ilustracion:N" en la demo)
+    foto_clave: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    foto_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Firma de la solicitud: huella del contenido exacto que el representante aprobó con su llave de acceso.
+    # Si cualquier dato cambia después, la huella ya no coincide y la escuela no puede aprobarla.
+    solicitud_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    firmada_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    firmada_con: Mapped[int | None] = mapped_column(ForeignKey("llaves_acceso.id"), nullable=True)
+    # Solo en la demo: firmada sin llave porque el navegador del visitante no la admite
+    firma_simulada: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    motivo_rechazo: Mapped[str | None] = mapped_column(String(300), nullable=True)
+
+
+class LlaveAcceso(Base):
+    """Llave de acceso (passkey, WebAuthn) del representante. Solo se guarda la llave pública:
+    la huella o la cara nunca salen del celular."""
+
+    __tablename__ = "llaves_acceso"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    familia_id: Mapped[int] = mapped_column(ForeignKey("familias.id"), index=True)
+    credencial_id: Mapped[str] = mapped_column(String(400), unique=True)  # base64url
+    llave_publica: Mapped[str] = mapped_column(Text)  # base64url (COSE)
+    contador: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    dispositivo: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    # En una escuela real la registra secretaría con la cédula del representante en la mano
+    registrada_por: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
+    revocada_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ultimo_uso: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    creada_en: Mapped[datetime] = _creado_en()
+
+
+class DesafioLlave(Base):
+    """Desafío de un solo uso para registrar una llave o firmar una solicitud concreta."""
+
+    __tablename__ = "desafios_llave"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    familia_id: Mapped[int] = mapped_column(ForeignKey("familias.id"), index=True)
+    proposito: Mapped[str] = mapped_column(String(20))  # registrar | firmar
+    adulto_id: Mapped[int | None] = mapped_column(ForeignKey("adultos_autorizados.id"), nullable=True)
+    nonce: Mapped[str] = mapped_column(String(64))
+    expira_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    usado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class RestriccionCustodia(Base):
+    """Persona que NO puede retirar al alumno (p. ej., por orden judicial), con su documento de respaldo."""
+
+    __tablename__ = "restricciones_custodia"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    alumno_id: Mapped[int] = mapped_column(ForeignKey("alumnos.id"), index=True)
+    nombre: Mapped[str] = mapped_column(String(120))
+    documento_cifrado: Mapped[str | None] = mapped_column(Text, nullable=True)
+    documento_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    respaldo: Mapped[str] = mapped_column(String(300))  # p. ej., "Medida de protección, Unidad Judicial ..."
+    vigente_hasta: Mapped[date | None] = mapped_column(Date, nullable=True)
+    registrada_por: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
+    creada_en: Mapped[datetime] = _creado_en()
+
+
+class EvidenciaEntrega(Base):
+    """Foto tomada en portería al entregar al alumno. Se borra sola al cumplirse `borrar_en`."""
+
+    __tablename__ = "evidencias_entrega"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    recogida_id: Mapped[int] = mapped_column(ForeignKey("recogidas.id"), index=True)
+    foto_clave: Mapped[str] = mapped_column(String(200))
+    borrar_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    creada_en: Mapped[datetime] = _creado_en()
+
+
+class ReporteFamilia(Base):
+    """La familia pulsó "Yo no autoricé esto" en el aviso de salida."""
+
+    __tablename__ = "reportes_familia"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    recogida_id: Mapped[int] = mapped_column(ForeignKey("recogidas.id"), unique=True)
+    familia_id: Mapped[int] = mapped_column(ForeignKey("familias.id"))
+    atendido_por: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
+    atendido_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    nota: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    creado_en: Mapped[datetime] = _creado_en()
 
 
 class Campana(Base):
@@ -546,6 +633,9 @@ class BitacoraAuditoria(Base):
     motivo: Mapped[str | None] = mapped_column(String(300), nullable=True)
     ip: Mapped[str | None] = mapped_column(String(45), nullable=True)
     creada_en: Mapped[datetime] = _creado_en()
+    # Encadenado: cada registro lleva la huella del anterior. Borrar o cambiar uno rompe la cadena.
+    hash_anterior: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 # ===================== Escalas de calificación =====================

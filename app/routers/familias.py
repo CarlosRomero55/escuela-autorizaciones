@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import crypto, security, services
+from app import security, services
 from app.audit import registrar
 from app.db import get_db
 from app.models import (
@@ -16,6 +16,7 @@ from app.models import (
     Familia,
     FamiliaAlumno,
     Recogida,
+    ReporteFamilia,
     RespuestaAutorizacion,
     TokenAcceso,
 )
@@ -108,6 +109,8 @@ def _salidas_de_hoy(db: Session, alumnos: list[Alumno]) -> list[dict]:
         return []
     filas = db.scalars(select(Recogida).where(Recogida.alumno_id.in_(ids), Recogida.ocurrida_en >= inicio)
                        .order_by(Recogida.ocurrida_en.desc())).all()
+    reportadas = set(db.scalars(select(ReporteFamilia.recogida_id).where(
+        ReporteFamilia.recogida_id.in_([r.id for r in filas]))).all()) if filas else set()
     salidas = []
     for r in filas:
         adulto = db.get(AdultoAutorizado, r.adulto_id) if r.adulto_id else None
@@ -118,8 +121,9 @@ def _salidas_de_hoy(db: Session, alumnos: list[Alumno]) -> list[dict]:
             texto = f"Escuela demo: una persona no autorizada intentó retirar a {nombre} a las {hora}. {nombre} sigue en la escuela. Coordinación se comunicará con usted."
         else:
             quien = f"{adulto.nombre} ({adulto.parentesco})" if adulto else "una persona autorizada"
-            texto = f"Escuela demo: {nombre} salió a las {hora} con {quien}. Si no reconoce esta salida, llame de inmediato a la escuela."
-        salidas.append({"id": r.id, "alumno": alumno.nombre, "hora": hora, "alerta": bool(r.no_autorizado), "texto": texto})
+            texto = f"Escuela demo: {nombre} salió a las {hora} con {quien}."
+        salidas.append({"id": r.id, "alumno": alumno.nombre, "hora": hora, "alerta": bool(r.no_autorizado),
+                        "texto": texto, "reportada": r.id in reportadas})
     return salidas
 
 
@@ -159,9 +163,15 @@ def inicio(token: str, request: Request, db: Session = Depends(get_db)):
         respondidas = set(db.scalars(
             select(RespuestaAutorizacion.campana_id).where(RespuestaAutorizacion.alumno_id == alumno.id)
         ).all())
-        adultos = db.scalars(
-            select(AdultoAutorizado).where(AdultoAutorizado.alumno_id == alumno.id).order_by(AdultoAutorizado.nombre)
-        ).all()
+        adultos = []
+        for a in db.scalars(select(AdultoAutorizado).where(AdultoAutorizado.alumno_id == alumno.id)
+                            .order_by(AdultoAutorizado.temporal, AdultoAutorizado.nombre)).all():
+            hasta = _aware(a.vigente_hasta) if a.vigente_hasta else None
+            if a.temporal and hasta and hasta <= ahora:
+                continue  # un retiro de un día que ya pasó
+            a.dia = _local(a.vigente_desde, "%d/%m/%Y") if a.temporal else None
+            a.usable_hoy = _aware(a.vigente_desde) <= ahora and (hasta is None or hasta > ahora)
+            adultos.append(a)
         bloques.append({
             "alumno": alumno,
             "campanas": [
@@ -174,7 +184,6 @@ def inicio(token: str, request: Request, db: Session = Depends(get_db)):
                 for c in campanas
             ],
             "adultos": adultos,
-            "puede_agregar_adulto": len(adultos) < MAX_ADULTOS_POR_ALUMNO,
         })
 
     return templates.TemplateResponse(
@@ -282,46 +291,4 @@ def confirmacion(token: str, respuesta_id: int, request: Request, db: Session = 
     })
 
 
-@publico.post("/{token}/adultos")
-def registrar_adulto(
-    token: str,
-    request: Request,
-    alumno_id: int = Form(...),
-    nombre: str = Form(..., min_length=3, max_length=120),
-    parentesco: str = Form(..., min_length=2, max_length=40),
-    telefono: str = Form("", max_length=20),
-    documento: str = Form("", max_length=20),
-    db: Session = Depends(get_db),
-):
-    familia = _familia_del_enlace(request, db, token)
-    if familia is None:
-        return _error(request, ENLACE_NO_VALIDO, 404)
-    alumno = _alumno_de_familia(db, familia, alumno_id)
-    if alumno is None:
-        return _error(request, "Este alumno no está vinculado a su familia.", 404)
-
-    existentes = db.scalars(select(AdultoAutorizado).where(
-        AdultoAutorizado.alumno_id == alumno.id, AdultoAutorizado.estado != "rechazado")).all()
-    if len(existentes) >= MAX_ADULTOS_POR_ALUMNO:
-        return _error(request, f"Ya hay {MAX_ADULTOS_POR_ALUMNO} adultos registrados para este alumno.", 409)
-
-    settings = request.app.state.settings
-    documento = documento.strip()
-    adulto = AdultoAutorizado(
-        alumno_id=alumno.id,
-        familia_id=familia.id,
-        nombre=nombre.strip(),
-        parentesco=parentesco.strip(),
-        telefono=telefono.strip() or None,
-        # El documento se cifra y se guarda además un HMAC para buscarlo sin descifrar.
-        documento_cifrado=crypto.cifrar(documento, settings.encryption_key) if documento else None,
-        documento_hash=security.hash_secret(documento, settings.token_hmac_key) if documento else None,
-        estado="pendiente",
-    )
-    db.add(adulto)
-    db.flush()
-    # La bitácora no guarda el documento ni otros datos personales, solo el hecho y el alumno
-    registrar(db, usuario_id=None, accion="registrar_adulto", entidad="adulto_autorizado", entidad_id=adulto.id,
-              cambio={"alumno_id": alumno.id, "parentesco": adulto.parentesco}, ip=_ip(request))
-    db.commit()
-    return RedirectResponse(f"/f/{token}", status_code=303)
+# El registro de personas autorizadas está en app/routers/entregas.py (con foto y firma).

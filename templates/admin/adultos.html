@@ -2,39 +2,52 @@
 {% from "_macros.html" import encabezado, vacio %}
 {% block titulo %}Personas autorizadas{% endblock %}
 {% block contenido %}
-{{ encabezado("Personas autorizadas a recoger", "Registradas por las familias; portería solo ve a las validadas y vigentes.") }}
+{{ encabezado("Personas autorizadas a retirar", "Las familias las piden y las firman con la llave de acceso de su celular. Aquí la escuela compara la foto y aprueba.") }}
 <nav class="nav nav-pills gap-1 mb-3" aria-label="Filtrar por estado">
   {% for clave, texto in estados.items() %}
-    <a class="nav-link{% if clave == estado %} active{% endif %}" href="/admin/adultos?estado={{ clave }}"{% if clave == estado %} aria-current="page"{% endif %}>{{ texto }}</a>
+    <a class="nav-link{% if clave == estado %} active{% endif %}" href="/admin/adultos?estado={{ clave }}"{% if clave == estado %} aria-current="page"{% endif %}>{{ texto }}{% if conteos.get(clave) %} <span class="badge rounded-pill {{ 'text-bg-light' if clave == estado else 'text-bg-secondary' }}">{{ conteos[clave] }}</span>{% endif %}</a>
   {% endfor %}
 </nav>
-<div class="card">
-  <div class="table-responsive">
-    <table class="table tabla-tarjetas">
-      <thead><tr><th scope="col">Persona</th><th scope="col">Parentesco</th><th scope="col">Alumno</th><th scope="col">Salón</th><th scope="col">Documento</th><th scope="col">Tipo</th><th scope="col"><span class="visually-hidden">Acciones</span></th></tr></thead>
-      <tbody>
-      {% for adulto, alumno, salon in filas %}
-        <tr>
-          <td data-label="Persona">{{ adulto.nombre }}</td>
-          <td data-label="Parentesco">{{ adulto.parentesco }}</td>
-          <td data-label="Alumno">{{ alumno }}</td>
-          <td data-label="Salón">{{ salon or "—" }}</td>
-          <td data-label="Documento">{{ "Registrado (cifrado)" if adulto.documento_cifrado else "No indicado" }}</td>
-          <td data-label="Tipo">{% if adulto.temporal %}Temporal hasta {{ adulto.vigente_hasta | local }}{% else %}Permanente{% endif %}</td>
-          <td data-label="" class="acciones text-end">
-            <div class="d-inline-flex gap-2">
-            {% if adulto.estado != "validado" %}
-              <form method="post" action="/admin/adultos/{{ adulto.id }}/estado"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="estado" value="validado"><input type="hidden" name="volver_a" value="{{ estado }}"><button class="btn btn-primary">Validar</button></form>
-            {% endif %}
-            {% if adulto.estado != "rechazado" %}
-              <form method="post" action="/admin/adultos/{{ adulto.id }}/estado"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="estado" value="rechazado"><input type="hidden" name="volver_a" value="{{ estado }}"><button class="btn btn-light text-danger">Rechazar</button></form>
-            {% endif %}
-            </div>
-          </td>
-        </tr>
-      {% else %}<tr><td colspan="7">{{ vacio("bi-person-check", "No hay personas en este estado.") }}</td></tr>{% endfor %}
-      </tbody>
-    </table>
-  </div>
+
+<div class="solicitudes">
+{% for t in tarjetas %}
+  {% set a = t.a %}
+  <article class="card solicitud{% if t.restriccion %} solicitud--bloqueada{% endif %}">
+    <div class="solicitud__foto">
+      {% if a.foto_clave %}<img src="/admin/adultos/{{ a.id }}/foto" alt="Foto de {{ a.nombre }}" width="160" height="160" loading="lazy">
+      {% else %}<div class="solicitud__sin-foto"><i class="bi bi-person" aria-hidden="true"></i><span>Sin foto</span></div>{% endif %}
+    </div>
+    <div class="solicitud__cuerpo">
+      <h2 class="h5 mb-1">{{ a.nombre }} <span class="text-secondary fw-normal">· {{ a.parentesco }}</span></h2>
+      <p class="mb-2">Retira a <strong>{{ t.alumno }}</strong>{% if t.salon %} · {{ t.salon }}{% endif %}{% if t.familia %} · pedido por {{ t.familia }}{% endif %}</p>
+      <dl class="solicitud__datos">
+        <div><dt>Vigencia</dt><dd>{% if a.temporal %}<span class="badge text-bg-warning">Solo el {{ a.vigente_desde | local("%d/%m/%Y") }}</span>{% else %}Permanente{% endif %}</dd></div>
+        <div><dt>Cédula</dt><dd>{% if t.ultimos4 %}termina en <strong class="font-monospace">{{ t.ultimos4 }}</strong> <span class="text-secondary">(guardada cifrada)</span>{% else %}No indicada{% endif %}</dd></div>
+        <div><dt>Firma</dt><dd class="firma firma--{{ t.firma[0] }}">
+          <i class="bi {{ {'ok': 'bi-patch-check-fill', 'escuela': 'bi-building-check', 'simulada': 'bi-patch-question', 'falta': 'bi-hourglass-split', 'alterada': 'bi-x-octagon-fill'}[t.firma[0]] }}" aria-hidden="true"></i> {{ t.firma[1] }}</dd></div>
+        {% if a.motivo_rechazo %}<div><dt>Motivo</dt><dd>{{ a.motivo_rechazo }}</dd></div>{% endif %}
+      </dl>
+      {% if t.restriccion %}
+        <div class="alert alert-danger mb-2 py-2" role="alert"><i class="bi bi-shield-exclamation" aria-hidden="true"></i>
+          <strong>Restricción de custodia:</strong> esta cédula coincide con una persona que no puede retirar a este alumno ({{ t.restriccion.respaldo }}).</div>
+      {% endif %}
+      {% if estado == "pendiente" %}
+      <div class="solicitud__acciones">
+        <form method="post" action="/admin/adultos/{{ a.id }}/estado"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="estado" value="validado"><input type="hidden" name="volver_a" value="{{ estado }}">
+          <button class="btn btn-primary"{% if t.restriccion or t.firma[0] in ('alterada', 'falta') %} disabled{% endif %}><i class="bi bi-check2" aria-hidden="true"></i> Aprobar</button></form>
+        <form method="post" action="/admin/adultos/{{ a.id }}/estado" class="solicitud__rechazo"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="estado" value="rechazado"><input type="hidden" name="volver_a" value="{{ estado }}">
+          <label class="visually-hidden" for="motivo-{{ a.id }}">Motivo del rechazo</label>
+          <input id="motivo-{{ a.id }}" name="motivo" class="form-control" maxlength="300" placeholder="Motivo (opcional), p. ej., la foto no se ve clara">
+          <button class="btn btn-light text-danger">Rechazar</button></form>
+      </div>
+      {% elif estado == "validado" %}
+      <form method="post" action="/admin/adultos/{{ a.id }}/estado" class="solicitud__acciones"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="estado" value="rechazado"><input type="hidden" name="volver_a" value="{{ estado }}"><input type="hidden" name="motivo" value="Retirada por la escuela">
+        <button class="btn btn-light text-danger">Retirar autorización</button></form>
+      {% endif %}
+    </div>
+  </article>
+{% else %}
+  <div class="card">{{ vacio("bi-person-check", "No hay personas en este estado.") }}</div>
+{% endfor %}
 </div>
 {% endblock %}

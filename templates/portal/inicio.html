@@ -7,6 +7,12 @@
 {{ encabezado(saludo, sub) }}
 
 {% if actor.rol in ("administrador", "coordinacion") %}
+  {% if alertas_familias %}
+  <a class="alert alert-danger d-flex align-items-center gap-2 text-decoration-none" href="/admin/alertas" role="alert">
+    <i class="bi bi-exclamation-triangle-fill fs-4" aria-hidden="true"></i>
+    <span><strong>{{ alertas_familias }} {{ "familia reportó" if alertas_familias == 1 else "familias reportaron" }} una salida que no autorizó.</strong> Revíselo ahora.</span>
+  </a>
+  {% endif %}
   <div class="row g-3 mb-4">
     {{ indicador("bi-mortarboard", "azul", indicadores.alumnos, "alumnos matriculados", "/admin/alumnos" if actor.rol == "administrador" else None) }}
     {{ indicador("bi-clipboard-check", "morado", campanas | length, "campañas abiertas", "/admin/campanas") }}

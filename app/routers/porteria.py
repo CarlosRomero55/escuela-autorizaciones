@@ -1,14 +1,17 @@
+import base64
+import binascii
 from datetime import UTC, datetime, time, timedelta
 
 import segno
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from markupsafe import Markup
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from app import security
+from app import crypto, fotos, security, services
+from app.archivos import ArchivoRechazado
 from app.audit import registrar
 from app.db import get_db
 from app.deps import require_roles
@@ -17,8 +20,10 @@ from app.models import (
     Alumno,
     AnioLectivo,
     CodigoRecogida,
+    EvidenciaEntrega,
     Incidente,
     Recogida,
+    RestriccionCustodia,
     Salon,
     Usuario,
 )
@@ -53,16 +58,31 @@ api = APIRouter(prefix="/api", tags=["portería"])
 publico_codigos = APIRouter(prefix="/f", include_in_schema=False)
 
 
+class VerificarCodigoIn(BaseModel):
+    alumno_id: int
+    codigo: str = Field(pattern=r"^\d{6}$")
+
+
+# Foto de evidencia tomada en portería: data URL JPEG/PNG/WebP, máximo ~1 MB
+FotoEvidencia = Field(default=None, max_length=1_500_000)
+# Últimos 4 caracteres de la cédula que muestra la persona en la puerta
+Ultimos4 = Field(default=None, pattern=r"^[0-9A-Za-z]{4}$")
+
+
 class ValidarCodigoIn(BaseModel):
     alumno_id: int
     codigo: str = Field(pattern=r"^\d{6}$")
     sync_id: str | None = Field(default=None, max_length=64)
+    documento_ultimos4: str | None = Ultimos4
+    foto: str | None = FotoEvidencia
 
 
 class RecogidaManualIn(BaseModel):
     alumno_id: int
     adulto_id: int
     sync_id: str | None = Field(default=None, max_length=64)
+    documento_ultimos4: str | None = Ultimos4
+    foto: str | None = FotoEvidencia
     # Hora del evento según el teléfono, y si el envío se demoró por falta de red
     ocurrida_en: datetime | None = None
     diferido: bool = False
@@ -137,6 +157,94 @@ def _inicio_del_dia() -> datetime:
     return datetime.combine(hoy, time.min, tzinfo=TZ_ESCUELA).astimezone(UTC)
 
 
+# ---------- Verificación de identidad en la puerta ----------
+
+def _ultimos4(adulto: AdultoAutorizado | RestriccionCustodia, settings) -> str | None:
+    if not adulto.documento_cifrado:
+        return None
+    return crypto.descifrar(adulto.documento_cifrado, settings.encryption_key)[-4:].upper()
+
+
+def _foto_url(adulto: AdultoAutorizado) -> str | None:
+    return f"/api/porteria/adultos/{adulto.id}/foto" if adulto.foto_clave else None
+
+
+def _purgar_evidencias(db: Session, almacen) -> None:
+    """Las fotos de la puerta se borran solas al cumplir su plazo (retención mínima)."""
+    for e in db.scalars(select(EvidenciaEntrega).where(EvidenciaEntrega.borrar_en <= _ahora()).limit(200)).all():
+        try:
+            almacen.borrar(e.foto_clave)
+        except Exception:  # noqa: BLE001 — si el archivo ya no está, igual se borra el registro
+            pass
+        db.delete(e)
+
+
+def _guardar_evidencia(db: Session, request: Request, recogida: Recogida, foto: str | None) -> None:
+    if not foto:
+        return
+    try:
+        crudo = base64.b64decode(foto.split(",", 1)[-1], validate=True)
+        lista = fotos.preparar(crudo)
+    except (binascii.Error, ValueError, ArchivoRechazado):
+        raise HTTPException(status_code=422, detail="La foto de la entrega no es válida.") from None
+    settings = request.app.state.settings
+    db.add(EvidenciaEntrega(recogida_id=recogida.id,
+                            foto_clave=fotos.guardar(request.app.state.almacen, lista, settings.encryption_key),
+                            borrar_en=_ahora() + timedelta(days=settings.evidencia_dias)))
+
+
+def _bloquear_por_custodia(db: Session, request: Request, usuario: Usuario, alumno: Alumno,
+                           restriccion: RestriccionCustodia, momento: datetime, sync_id: str | None = None) -> None:
+    """La persona tiene una restricción de custodia: no se entrega, queda el intento y el incidente
+    (la familia recibe el aviso de intento no autorizado) y se responde con el bloqueo."""
+    recogida = Recogida(alumno_id=alumno.id, adulto_id=None, no_autorizado=True, registrada_por=usuario.id,
+                        verificada_por=usuario.id, ocurrida_en=momento, sync_id=sync_id)
+    db.add(recogida)
+    _flush(db)
+    db.add(Incidente(recogida_id=recogida.id, registrado_por=usuario.id, descripcion=(
+        f"Intento de retiro por {restriccion.nombre}, que tiene una restricción de custodia "
+        f"({restriccion.respaldo}). No se entregó al alumno.")))
+    registrar(db, usuario_id=usuario.id, accion="bloqueo_custodia", entidad="recogida", entidad_id=recogida.id,
+              cambio={"alumno_id": alumno.id, "restriccion_id": restriccion.id}, ip=_ip(request))
+    _guardar(db)
+    raise HTTPException(status_code=409, detail=(
+        f"Restricción de custodia: {restriccion.nombre} no puede retirar a este alumno. No lo entregue y avise "
+        "a coordinación."))
+
+
+def _codigo_que_coincide(db: Session, request: Request, usuario: Usuario, alumno: Alumno,
+                         codigo_texto: str) -> CodigoRecogida:
+    """Busca el código vigente que coincide. Si ninguno coincide, cuenta el intento y responde 422."""
+    settings = request.app.state.settings
+    ahora = _ahora()
+    codigos = db.scalars(select(CodigoRecogida).where(
+        CodigoRecogida.alumno_id == alumno.id, CodigoRecogida.usado_en.is_(None))).all()
+    if not codigos:
+        raise HTTPException(status_code=404, detail="No hay un código vigente para este alumno.")
+    usables = [c for c in codigos if security.is_pickup_code_usable(
+        expires_at=_aware(c.expira_en), used_at=None, attempts=c.intentos, now=ahora,
+        max_attempts=settings.pickup_code_max_attempts)]
+    if not usables:
+        raise HTTPException(status_code=409, detail="El código expiró o agotó sus intentos. Pida a la familia uno nuevo.")
+    for codigo in usables:
+        if security.secrets_match(codigo.codigo_hash, codigo_texto, settings.token_hmac_key):
+            return codigo
+    # Ningún código coincidió: cada intento cuenta contra los códigos vigentes del alumno
+    for codigo in usables:
+        codigo.intentos += 1
+    registrar(db, usuario_id=usuario.id, accion="codigo_incorrecto", entidad="alumno", entidad_id=alumno.id,
+              ip=_ip(request))
+    _guardar(db)
+    raise HTTPException(status_code=422, detail="Código incorrecto.")
+
+
+def _adulto_del_codigo(db: Session, codigo: CodigoRecogida, ahora: datetime) -> AdultoAutorizado:
+    adulto = db.get(AdultoAutorizado, codigo.adulto_id)
+    if adulto is None or not _vigente(adulto, ahora):
+        raise HTTPException(status_code=409, detail="Esta persona ya no está autorizada para recoger al alumno.")
+    return adulto
+
+
 # ---------- Búsqueda y consulta ----------
 
 @api.get("/porteria/alumnos")
@@ -178,8 +286,9 @@ def padron(
     db: Session = Depends(get_db),
     usuario: Usuario = Depends(require_roles(*PORTERIA)),
 ):
-    """Lo mínimo para consultar sin conexión: alumnos activos, su salón y las personas autorizadas
-    vigentes (o que lo serán antes de que el padrón venza). Sin teléfonos, documentos ni fotos."""
+    """Lo mínimo para consultar sin conexión: alumnos activos, su salón, las personas autorizadas
+    vigentes (o que lo serán antes de que el padrón venza) y las restricciones de custodia. Sin teléfonos
+    ni documentos completos: solo los últimos 4 de la cédula. Las fotos se piden aparte, con conexión."""
     settings = request.app.state.settings
     ahora = _ahora()
     vence = ahora + timedelta(hours=settings.porteria_padron_horas)
@@ -196,12 +305,20 @@ def padron(
             continue
         adultos.setdefault(a.alumno_id, []).append({
             "id": a.id, "nombre": a.nombre, "parentesco": a.parentesco, "temporal": a.temporal,
+            # Solo los últimos 4 de la cédula, para compararlos con el documento físico aun sin conexión
+            "ultimos4": _ultimos4(a, settings), "foto": _foto_url(a),
             "desde": _aware(a.vigente_desde).isoformat(),
             "hasta": _aware(a.vigente_hasta).isoformat() if a.vigente_hasta else None,
         })
     salidas = {r.alumno_id: _aware(r.ocurrida_en).isoformat() for r in db.scalars(
         select(Recogida).where(Recogida.ocurrida_en >= _inicio_del_dia(), Recogida.no_autorizado.is_(False))
         .order_by(Recogida.ocurrida_en))}
+    hoy = ahora.astimezone(TZ_ESCUELA).date()
+    restricciones: dict[int, list[dict]] = {}
+    for r in db.scalars(select(RestriccionCustodia).where(RestriccionCustodia.alumno_id.in_([x.id for x in alumnos]))):
+        if r.vigente_hasta is None or r.vigente_hasta >= hoy:
+            restricciones.setdefault(r.alumno_id, []).append({"nombre": r.nombre, "ultimos4": _ultimos4(r, settings)})
+    _purgar_evidencias(db, request.app.state.almacen)
     nombres_salon = {s.id: s.nombre for s in salones}
     registrar(db, usuario_id=usuario.id, accion="descargar_padron", entidad="porteria",
               cambio={"alumnos": len(alumnos)}, ip=_ip(request))
@@ -213,6 +330,7 @@ def padron(
         "alumnos": [{
             "id": a.id, "nombre": a.nombre, "codigo": a.codigo_interno, "salon_id": a.salon_id,
             "salon": nombres_salon.get(a.salon_id, ""), "adultos": adultos.get(a.id, []),
+            "restricciones": restricciones.get(a.id, []),
             "salida": salidas.get(a.id),
         } for a in alumnos],
     }
@@ -239,6 +357,26 @@ def salidas_hoy(
 
 # ---------- Registro de recogidas ----------
 
+@api.post("/porteria/recogidas/verificar-codigo")
+def verificar_codigo(
+    body: VerificarCodigoIn,
+    request: Request,
+    db: Session = Depends(get_db),
+    usuario: Usuario = Depends(require_roles(*PORTERIA)),
+):
+    """Paso 1 en la puerta: el código es correcto y dice quién viene. No lo gasta; muestra la foto
+    registrada para comparar con la cara de la persona y si hay que pedirle la cédula."""
+    alumno = _alumno_activo(db, body.alumno_id)
+    codigo = _codigo_que_coincide(db, request, usuario, alumno, body.codigo)
+    adulto = _adulto_del_codigo(db, codigo, _ahora())
+    restriccion = services.restriccion_para(db, alumno.id, adulto.documento_hash)
+    if restriccion is not None:
+        _bloquear_por_custodia(db, request, usuario, alumno, restriccion, _ahora())
+    return {"adulto_id": adulto.id, "nombre": adulto.nombre, "parentesco": adulto.parentesco,
+            "temporal": adulto.temporal, "foto": _foto_url(adulto),
+            "pide_cedula": adulto.documento_cifrado is not None}
+
+
 @api.post("/porteria/recogidas/validar-codigo", status_code=201)
 def validar_codigo(
     body: ValidarCodigoIn,
@@ -246,6 +384,8 @@ def validar_codigo(
     db: Session = Depends(get_db),
     usuario: Usuario = Depends(require_roles(*PORTERIA)),
 ):
+    """Paso 2: con la cédula a la vista y la foto de la entrega, se gasta el código y se registra la salida.
+    Todo se vuelve a comprobar aquí; el paso 1 no deja nada aprobado de antemano."""
     if body.sync_id:
         # Reintento de sincronización offline: devolver el registro existente, no duplicarlo
         existente = db.scalar(select(Recogida).where(Recogida.sync_id == body.sync_id))
@@ -255,51 +395,48 @@ def validar_codigo(
     alumno = _alumno_activo(db, body.alumno_id)
     settings = request.app.state.settings
     ahora = _ahora()
-    codigos = db.scalars(select(CodigoRecogida).where(
-        CodigoRecogida.alumno_id == alumno.id, CodigoRecogida.usado_en.is_(None))).all()
-    if not codigos:
-        raise HTTPException(status_code=404, detail="No hay un código vigente para este alumno.")
-
-    usables = [
-        c for c in codigos
-        if security.is_pickup_code_usable(
-            expires_at=_aware(c.expira_en), used_at=None, attempts=c.intentos,
-            now=ahora, max_attempts=settings.pickup_code_max_attempts,
-        )
-    ]
-    if not usables:
-        raise HTTPException(status_code=409, detail="El código expiró o agotó sus intentos. Pida a la familia uno nuevo.")
-
-    for codigo in usables:
-        if security.secrets_match(codigo.codigo_hash, body.codigo, settings.token_hmac_key):
-            adulto = db.get(AdultoAutorizado, codigo.adulto_id)
-            if adulto is None or not _vigente(adulto, ahora):
-                raise HTTPException(status_code=409, detail="Esta persona ya no está autorizada para recoger al alumno.")
-            codigo.usado_en = ahora
-            recogida = Recogida(
-                alumno_id=alumno.id,
-                adulto_id=adulto.id,
-                no_autorizado=False,
-                registrada_por=usuario.id,
-                verificada_por=usuario.id,
-                ocurrida_en=ahora,
-                sync_id=body.sync_id,
-            )
-            db.add(recogida)
-            _flush(db)
-            registrar(db, usuario_id=usuario.id, accion="recogida_por_codigo", entidad="recogida",
-                      entidad_id=recogida.id, cambio={"alumno_id": alumno.id, "adulto_id": adulto.id},
-                      ip=_ip(request))
+    codigo = _codigo_que_coincide(db, request, usuario, alumno, body.codigo)
+    adulto = _adulto_del_codigo(db, codigo, ahora)
+    restriccion = services.restriccion_para(db, alumno.id, adulto.documento_hash)
+    if restriccion is not None:
+        _bloquear_por_custodia(db, request, usuario, alumno, restriccion, ahora, body.sync_id)
+    esperado = _ultimos4(adulto, settings)
+    if esperado is not None:
+        if not body.documento_ultimos4:
+            raise HTTPException(status_code=422, detail="Pida la cédula e ingrese sus últimos 4 dígitos.")
+        if body.documento_ultimos4.upper() != esperado:
+            codigo.intentos += 1  # la cédula equivocada también gasta intentos del código
+            registrar(db, usuario_id=usuario.id, accion="cedula_no_coincide", entidad="alumno",
+                      entidad_id=alumno.id, cambio={"adulto_id": adulto.id}, ip=_ip(request))
             _guardar(db)
-            return _recogida_out(recogida)
+            raise HTTPException(status_code=409, detail=(
+                "La cédula no coincide con la de la persona autorizada. No entregue al alumno."))
 
-    # Ningún código coincidió: cada intento cuenta contra los códigos vigentes del alumno
-    for codigo in usables:
-        codigo.intentos += 1
-    registrar(db, usuario_id=usuario.id, accion="codigo_incorrecto", entidad="alumno", entidad_id=alumno.id,
+    codigo.usado_en = ahora
+    recogida = Recogida(alumno_id=alumno.id, adulto_id=adulto.id, no_autorizado=False, registrada_por=usuario.id,
+                        verificada_por=usuario.id, ocurrida_en=ahora, sync_id=body.sync_id)
+    db.add(recogida)
+    _flush(db)
+    _guardar_evidencia(db, request, recogida, body.foto)
+    registrar(db, usuario_id=usuario.id, accion="recogida_por_codigo", entidad="recogida",
+              entidad_id=recogida.id, cambio={"alumno_id": alumno.id, "adulto_id": adulto.id,
+                                              "cedula_verificada": esperado is not None, "foto": bool(body.foto)},
               ip=_ip(request))
     _guardar(db)
-    raise HTTPException(status_code=422, detail="Código incorrecto.")
+    return _recogida_out(recogida)
+
+
+@api.get("/porteria/adultos/{adulto_id}/foto")
+def foto_autorizado(adulto_id: int, request: Request, db: Session = Depends(get_db),
+                    _: Usuario = Depends(require_roles(*PORTERIA))):
+    """Foto registrada de una persona aprobada, para compararla con la cara de quien llega."""
+    adulto = db.get(AdultoAutorizado, adulto_id)
+    if adulto is None or adulto.estado != "validado" or not adulto.foto_clave:
+        raise HTTPException(status_code=404, detail="Sin foto.")
+    datos = fotos.leer(request.app.state.almacen, adulto.foto_clave, request.app.state.settings.encryption_key)
+    if datos is None:
+        raise HTTPException(status_code=404, detail="Sin foto.")
+    return Response(datos, media_type="image/jpeg", headers={"Cache-Control": "private, no-store"})
 
 
 @api.post("/porteria/recogidas", status_code=201)
@@ -323,6 +460,16 @@ def registrar_recogida_manual(
     vigente = _vigente(adulto, momento)
     if not vigente and not sin_conexion:
         raise HTTPException(status_code=409, detail="Esta persona no está autorizada para recoger al alumno.")
+    restriccion = services.restriccion_para(db, alumno.id, adulto.documento_hash)
+    if restriccion is not None and not sin_conexion:
+        _bloquear_por_custodia(db, request, usuario, alumno, restriccion, momento, body.sync_id)
+    esperado = _ultimos4(adulto, request.app.state.settings)
+    if esperado is not None and body.documento_ultimos4 and body.documento_ultimos4.upper() != esperado \
+            and not sin_conexion:
+        registrar(db, usuario_id=usuario.id, accion="cedula_no_coincide", entidad="alumno", entidad_id=alumno.id,
+                  cambio={"adulto_id": adulto.id}, ip=_ip(request))
+        _guardar(db)
+        raise HTTPException(status_code=409, detail="La cédula no coincide con la de la persona autorizada. No entregue al alumno.")
 
     recogida = Recogida(
         alumno_id=alumno.id, adulto_id=adulto.id, no_autorizado=False, registrada_por=usuario.id,
@@ -330,8 +477,17 @@ def registrar_recogida_manual(
     )
     db.add(recogida)
     _flush(db)
+    _guardar_evidencia(db, request, recogida, body.foto)
     alerta = None
-    if not vigente:
+    if restriccion is not None:
+        # Solo puede llegar aquí desde la cola sin conexión: la entrega ya ocurrió. Se registra el hecho
+        # y se alerta a coordinación de inmediato.
+        alerta = (f"ALERTA: {restriccion.nombre} tiene una restricción de custodia para este alumno. "
+                  "Avise a coordinación ahora.")
+        db.add(Incidente(recogida_id=recogida.id, registrado_por=usuario.id, descripcion=(
+            f"Entrega registrada sin conexión a {restriccion.nombre}, con restricción de custodia "
+            f"({restriccion.respaldo}). Atender de inmediato.")))
+    elif not vigente:
         # La entrega ya ocurrió con el padrón guardado en el teléfono, pero la autorización cambió
         # mientras no había red. Se registra igual (es un hecho) y queda un incidente para coordinación.
         alerta = ("La autorización de esta persona cambió mientras el teléfono estaba sin conexión. "
@@ -341,7 +497,8 @@ def registrar_recogida_manual(
             "al sincronizar. Revisar con la familia.")))
     registrar(db, usuario_id=usuario.id, accion="recogida_manual", entidad="recogida", entidad_id=recogida.id,
               cambio={"alumno_id": alumno.id, "adulto_id": adulto.id, "sin_conexion": sin_conexion,
-                      "vigente": vigente}, ip=_ip(request))
+                      "vigente": vigente, "cedula_verificada": bool(esperado and body.documento_ultimos4),
+                      "foto": bool(body.foto)}, ip=_ip(request))
     _guardar(db)
     return _recogida_out(recogida, alerta)
 

@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import field_validator
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -44,6 +44,14 @@ class Settings(BaseSettings):
     # aceptada para un registro hecho sin conexión
     porteria_padron_horas: int = 12
     porteria_desfase_maximo_horas: int = 24
+
+    # Dirección pública del sitio (https://...). La usan las llaves de acceso (WebAuthn), que quedan
+    # ligadas a este dominio. Render la entrega sola en RENDER_EXTERNAL_URL. Vacía en desarrollo: se usa
+    # la dirección de la petición.
+    url_publica: str = Field(default="", validation_alias=AliasChoices("URL_PUBLICA", "RENDER_EXTERNAL_URL"))
+
+    # Entrega del estudiante: días que se guardan las fotos tomadas en portería
+    evidencia_dias: int = 90
 
     # Demo pública: muestra usuarios de prueba y el código TOTP vigente en la pantalla de acceso.
     # Nunca activar con datos reales.

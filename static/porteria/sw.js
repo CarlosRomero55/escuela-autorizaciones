@@ -2,7 +2,7 @@
 // Los datos (padrón y cola) no pasan por aquí: viven en IndexedDB y la API nunca se guarda en caché.
 'use strict';
 
-const VERSION = 'porteria-v1';
+const VERSION = 'porteria-v2';  // subir al cambiar porteria.js o porteria.css
 const APLICACION = '/porteria/';
 const ARCHIVOS = [
   APLICACION,

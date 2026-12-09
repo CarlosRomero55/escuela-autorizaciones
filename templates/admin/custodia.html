@@ -1,0 +1,48 @@
+{% extends "layout.html" %}
+{% from "_macros.html" import encabezado, vacio %}
+{% block titulo %}Restricciones de custodia{% endblock %}
+{% block contenido %}
+{{ encabezado("Restricciones de custodia", "Personas que no pueden retirar a un alumno, con el documento que lo respalda. Portería las ve en rojo y el sistema bloquea su autorización.") }}
+
+<div class="card mb-4">
+  <div class="card-header">Alumnos con restricción</div>
+  <div class="table-responsive">
+    <table class="table tabla-tarjetas mb-0">
+      <thead><tr><th scope="col">Alumno</th><th scope="col">No entregar a</th><th scope="col">Cédula</th><th scope="col">Respaldo</th><th scope="col">Vigencia</th></tr></thead>
+      <tbody>
+      {% for x in lista %}
+        <tr>
+          <td data-label="Alumno">{{ x.alumno }}{% if x.salon %} <span class="text-secondary">· {{ x.salon }}</span>{% endif %}</td>
+          <td data-label="No entregar a"><strong>{{ x.r.nombre }}</strong></td>
+          <td data-label="Cédula">{% if x.ultimos4 %}termina en <span class="font-monospace">{{ x.ultimos4 }}</span>{% else %}—{% endif %}</td>
+          <td data-label="Respaldo">{{ x.r.respaldo }}</td>
+          <td data-label="Vigencia">{% if not x.vigente %}<span class="badge text-bg-secondary">Vencida</span>{% elif x.r.vigente_hasta %}Hasta {{ x.r.vigente_hasta.strftime("%d/%m/%Y") }}{% else %}Indefinida{% endif %}</td>
+        </tr>
+      {% else %}<tr><td colspan="5">{{ vacio("bi-shield-check", "No hay restricciones registradas.") }}</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<form method="post" action="/admin/custodia" class="card">
+  <div class="card-header">Registrar una restricción</div>
+  <div class="card-body row g-3">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="col-md-6"><label class="form-label" for="c-alumno">Alumno</label>
+      <select class="form-select" id="c-alumno" name="alumno_id" required>
+        <option value="">Elija…</option>
+        {% for id, nombre, salon in alumnos %}<option value="{{ id }}">{{ salon or "Sin salón" }} · {{ nombre }}</option>{% endfor %}
+      </select></div>
+    <div class="col-md-6"><label class="form-label" for="c-nombre">Persona que no puede retirarlo</label>
+      <input class="form-control" id="c-nombre" name="nombre" required minlength="3" maxlength="120"></div>
+    <div class="col-md-4"><label class="form-label" for="c-doc">Cédula</label>
+      <input class="form-control" id="c-doc" name="documento" maxlength="20" inputmode="numeric" aria-describedby="c-doc-ayuda">
+      <div class="form-text" id="c-doc-ayuda">Con la cédula, el sistema la reconoce aunque la registren con otro nombre.</div></div>
+    <div class="col-md-5"><label class="form-label" for="c-resp">Documento de respaldo</label>
+      <input class="form-control" id="c-resp" name="respaldo" required minlength="5" maxlength="300" placeholder="Medida de protección, número de causa, juzgado"></div>
+    <div class="col-md-3"><label class="form-label" for="c-hasta">Vigente hasta (opcional)</label>
+      <input class="form-control" id="c-hasta" name="vigente_hasta" type="date"></div>
+    <div class="col-12"><button class="btn btn-danger"><i class="bi bi-shield-exclamation" aria-hidden="true"></i> Registrar restricción</button></div>
+  </div>
+</form>
+{% endblock %}

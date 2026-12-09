@@ -12,7 +12,7 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -38,6 +38,7 @@ from app.models import (
     Persona,
     RepresentanteAlumno,
     RespuestaAutorizacion,
+    RestriccionCustodia,
     Salon,
     SalonMateriaDocente,
     TokenAcceso,
@@ -45,7 +46,7 @@ from app.models import (
     UsuarioRol,
 )
 from app.permisos import anio_activo
-from app.tiempo import a_utc, ahora
+from app.tiempo import TZ_ESCUELA, a_utc, ahora
 
 DUPLICADO = "Ya existe un registro con esos datos."
 
@@ -584,15 +585,38 @@ def agregar_adulto(db: Session, autor: Autor, *, alumno_id: int, nombre: str, pa
     return adulto
 
 
-def decidir_adulto(db: Session, autor: Autor, adulto_id: int, estado: str) -> AdultoAutorizado:
+def restriccion_para(db: Session, alumno_id: int, documento_hash: str | None) -> RestriccionCustodia | None:
+    """Restricción de custodia vigente que coincide con esa cédula para ese alumno."""
+    if not documento_hash:
+        return None
+    hoy = ahora().astimezone(TZ_ESCUELA).date()
+    return db.scalar(select(RestriccionCustodia).where(
+        RestriccionCustodia.alumno_id == alumno_id, RestriccionCustodia.documento_hash == documento_hash,
+        or_(RestriccionCustodia.vigente_hasta.is_(None), RestriccionCustodia.vigente_hasta >= hoy)).limit(1))
+
+
+def decidir_adulto(db: Session, autor: Autor, adulto_id: int, estado: str,
+                   motivo: str | None = None) -> AdultoAutorizado:
+    from app.llaves import firma_vigente
+
     if estado not in ("validado", "rechazado"):
         raise ErrorNegocio("Estado no válido.")
     adulto = db.get(AdultoAutorizado, adulto_id)
     if adulto is None:
         raise NoEncontrado("Adulto no encontrado.")
+    if estado == "validado":
+        if adulto.estado == "por_firmar":
+            raise ErrorNegocio("El representante todavía no firma esta solicitud.")
+        # Lo pedido por la familia solo se aprueba si los datos son exactamente los que firmó.
+        # Lo que registra la escuela en persona (sin familia) no pasa por la firma.
+        if adulto.familia_id is not None and adulto.solicitud_hash and not firma_vigente(adulto):
+            raise ErrorNegocio("La solicitud cambió después de que el representante la firmó. No se puede aprobar.")
+        if restriccion_para(db, adulto.alumno_id, adulto.documento_hash):
+            raise ErrorNegocio("Esta persona tiene una restricción de custodia para este alumno. No se puede aprobar.")
     anterior = adulto.estado
     adulto.estado = estado
     adulto.validado_por = autor.usuario_id
+    adulto.motivo_rechazo = (motivo or "").strip()[:300] or None if estado == "rechazado" else None
     _bitacora(db, autor, "validar" if estado == "validado" else "rechazar", "adulto_autorizado", adulto.id,
               {"de": anterior, "a": estado})
     commit(db)

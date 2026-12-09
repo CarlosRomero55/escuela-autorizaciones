@@ -56,11 +56,12 @@
         <span class="avatar" id="alumno-iniciales" aria-hidden="true"></span>
         <div><h1 id="alumno-nombre"></h1><p id="alumno-salon"></p></div>
       </div>
+      <div class="alerta alerta-roja" id="alumno-custodia" hidden></div>
       <div class="alerta alerta-ambar" id="alumno-salida" hidden></div>
 
       <h2>Personas autorizadas hoy</h2>
       <ul class="lista" id="adultos"></ul>
-      <p class="nota">Pida el documento de identidad y compare el nombre antes de entregar.</p>
+      <p class="nota">Compare la cara con la foto y pida la cédula antes de entregar.</p>
 
       <h2>Código de la familia</h2>
       <form class="codigo" id="form-codigo" autocomplete="off">
@@ -71,6 +72,32 @@
       <p class="nota" id="nota-codigo">La familia genera el código desde su enlace; vence en pocos minutos y sirve una sola vez.</p>
 
       <button type="button" class="boton boton-peligro ancho" id="boton-no-autorizado"><i class="bi bi-shield-exclamation" aria-hidden="true"></i> Persona no autorizada</button>
+    </section>
+
+    <!-- Verificar a quien llega con el código -->
+    <section class="vista" id="vista-verificar" hidden aria-labelledby="t-verificar">
+      <button type="button" class="volver" data-ir="alumno"><i class="bi bi-arrow-left" aria-hidden="true"></i> Volver</button>
+      <h1 id="t-verificar" class="verificar-titulo">¿Es esta persona?</h1>
+      <div class="verificar-persona">
+        <img id="verificar-foto" alt="" width="200" height="200">
+        <div class="verificar-sin-foto" id="verificar-sin-foto" hidden><i class="bi bi-person" aria-hidden="true"></i>Sin foto registrada</div>
+        <p class="verificar-nombre" id="verificar-nombre"></p>
+        <p class="verificar-detalle" id="verificar-detalle"></p>
+      </div>
+      <form id="form-verificar" class="formulario" autocomplete="off">
+        <div id="campo-cedula">
+          <label for="ultimos4">Últimos 4 dígitos de la cédula que le muestra</label>
+          <input id="ultimos4" class="ultimos4" inputmode="numeric" maxlength="4" pattern="[0-9A-Za-z]{4}" placeholder="0000">
+        </div>
+        <div class="evidencia">
+          <span class="evidencia-titulo">Foto de quien retira</span>
+          <img id="evidencia-vista" alt="Foto tomada de quien retira" hidden>
+          <button type="button" class="boton" id="boton-foto"><i class="bi bi-camera" aria-hidden="true"></i> Tomar foto</button>
+          <p class="nota">Queda como respaldo y se borra sola a los 90 días.</p>
+        </div>
+        <button type="submit" class="boton boton-primario ancho" id="boton-entregar-codigo"><i class="bi bi-check2-circle" aria-hidden="true"></i> Entregar al alumno</button>
+        <button type="button" class="boton boton-peligro ancho" id="boton-no-es"><i class="bi bi-x-octagon" aria-hidden="true"></i> No es la misma persona</button>
+      </form>
     </section>
 
     <!-- Protocolo -->
@@ -120,7 +147,13 @@
     <form method="dialog">
       <h2 id="confirmar-titulo">¿Entregar al alumno?</h2>
       <p id="confirmar-texto"></p>
-      <p class="nota"><i class="bi bi-person-vcard" aria-hidden="true"></i> Verifique el documento de identidad.</p>
+      <img id="confirmar-foto" class="confirmar-foto" alt="" width="120" height="120" hidden>
+      <div id="confirmar-cedula">
+        <label for="confirmar-ultimos4">Últimos 4 dígitos de su cédula</label>
+        <input id="confirmar-ultimos4" class="ultimos4" inputmode="numeric" maxlength="4" pattern="[0-9A-Za-z]{4}" placeholder="0000" autocomplete="off">
+        <p class="nota" id="confirmar-error" role="alert"></p>
+      </div>
+      <p class="nota" id="confirmar-sin-cedula"><i class="bi bi-person-vcard" aria-hidden="true"></i> Verifique el documento de identidad.</p>
       <div class="acciones">
         <button value="no" class="boton">Cancelar</button>
         <button value="si" class="boton boton-primario">Sí, entregar</button>
@@ -133,6 +166,15 @@
     <video id="video" playsinline muted></video>
     <p class="nota" id="escaner-nota">Apunte la cámara al código QR del carnet.</p>
     <form method="dialog"><button class="boton ancho">Cerrar</button></form>
+  </dialog>
+
+  <dialog id="camara-foto" aria-labelledby="camara-titulo">
+    <h2 id="camara-titulo">Foto de quien retira</h2>
+    <video id="camara-video" playsinline muted></video>
+    <div class="acciones">
+      <button type="button" class="boton" id="camara-cancelar">Cancelar</button>
+      <button type="button" class="boton boton-primario" id="camara-capturar"><i class="bi bi-camera-fill" aria-hidden="true"></i> Capturar</button>
+    </div>
   </dialog>
 
   <div class="avisos" id="avisos" aria-live="assertive"></div>

@@ -153,3 +153,26 @@ dialog video { width: 100%; border-radius: 12px; background: #000; aspect-ratio:
 .resultado-cerrar { margin: 1.5rem 0 0; opacity: .75; font-size: .9rem; }
 @keyframes resultado-entra { from { opacity: 0; transform: scale(1.04); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .resultado { animation: none; } }
+
+/* ---------- Verificar a quien llega ---------- */
+img.avatar.foto { object-fit: cover; padding: 0; background: var(--info-suave); }
+.adulto img.avatar.foto { width: 52px; height: 52px; border-radius: 12px; }
+.d-block { display: block; }
+.verificar-titulo { text-align: center; margin-top: .5rem; }
+.verificar-persona { display: grid; justify-items: center; text-align: center; gap: .2rem; margin: .6rem 0 .4rem; }
+.verificar-persona img, .verificar-sin-foto { width: min(62vw, 240px); aspect-ratio: 1; height: auto; border-radius: 20px; object-fit: cover;
+  box-shadow: 0 0 0 4px var(--superficie), 0 0 0 6px var(--primario), var(--sombra); }
+.verificar-sin-foto { display: grid; place-content: center; background: var(--info-suave); color: var(--texto-2); font-size: .9rem; }
+.verificar-sin-foto .bi { font-size: 3rem; }
+.verificar-nombre { font-size: 1.3rem; font-weight: 700; margin: .7rem 0 0; }
+.verificar-detalle { margin: 0; color: var(--texto-2); }
+input.ultimos4 { font-size: 1.9rem !important; font-weight: 700; letter-spacing: .35em; text-align: center; font-variant-numeric: tabular-nums;
+  border: 1px solid var(--borde); border-radius: 12px; padding: .5rem; width: 100%; }
+.evidencia { display: grid; gap: .45rem; margin: 1rem 0 .4rem; padding: .85rem; border: 1px dashed var(--borde); border-radius: var(--radio); background: var(--superficie); }
+.evidencia-titulo { font-weight: 600; font-size: .9rem; }
+.evidencia img { width: 120px; height: 120px; border-radius: 12px; object-fit: cover; }
+#form-verificar .boton.ancho { margin-top: .6rem; min-height: 52px; font-size: 1.05rem; }
+.confirmar-foto { display: block; width: 120px; height: 120px; border-radius: 14px; object-fit: cover; margin: .2rem auto .8rem; }
+#confirmar-cedula label { display: block; font-weight: 600; font-size: .9rem; margin-bottom: .3rem; }
+#confirmar-error { color: var(--rojo); font-weight: 600; min-height: 1.2em; }
+#camara-foto video { margin-bottom: .2rem; }

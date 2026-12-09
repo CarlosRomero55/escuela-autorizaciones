@@ -16,7 +16,6 @@ from app import services, sesiones
 from app.audit import registrar
 from app.models import (
     ROLES,
-    AdultoAutorizado,
     Alumno,
     AnioLectivo,
     Area,
@@ -596,31 +595,7 @@ def exportar_campana(campana_id: int, w: Web = Depends(requiere(GESTION))):
                     headers={"Content-Disposition": f'attachment; filename="campana-{campana_id}.csv"'})
 
 
-@router.get("/adultos", response_class=HTMLResponse)
-def adultos(estado: str = "pendiente", w: Web = Depends(requiere(GESTION))):
-    if estado not in ESTADOS_ADULTO:
-        estado = "pendiente"
-    filas = w.db.execute(
-        select(AdultoAutorizado, Alumno.nombre, Salon.nombre)
-        .join(Alumno, Alumno.id == AdultoAutorizado.alumno_id).outerjoin(Salon, Salon.id == Alumno.salon_id)
-        .where(AdultoAutorizado.estado == estado)
-        .order_by(Salon.nombre, Alumno.nombre, AdultoAutorizado.nombre).limit(500)
-    ).all()
-    return render(w, "admin/adultos.html", {"filas": filas, "estado": estado, "estados": ESTADOS_ADULTO},
-                  seccion="adultos")
-
-
-@router.post("/adultos/{adulto_id}/estado", dependencies=[Depends(verificar_csrf)])
-def decidir_adulto(adulto_id: int, estado: str = Form(""), volver_a: str = Form("pendiente"),
-                   w: Web = Depends(requiere(GESTION))):
-    try:
-        adulto = services.decidir_adulto(w.db, _autor(w), adulto_id, estado)
-        # El aviso nombra a la persona, para que sea claro en una lista larga
-        avisar(w, f"{adulto.nombre}: {'validado' if adulto.estado == 'validado' else 'rechazado'}.")
-    except services.ErrorNegocio as e:
-        avisar(w, e.mensaje, "danger")
-    destino = volver_a if volver_a in ESTADOS_ADULTO else "pendiente"
-    return volver(f"/admin/adultos?estado={destino}")
+# Personas autorizadas, custodia y alertas: app/routers/admin_entregas.py
 
 
 def _enlace_whatsapp(telefono: str | None, mensaje: str) -> str | None:
@@ -710,8 +685,10 @@ def bitacora(accion: str = "", pagina: str = "1", w: Web = Depends(requiere("bit
                   cambio={"pagina": numero, "accion": accion or None}, ip=w.ip)
         w.db.commit()
     acciones = w.db.scalars(select(BitacoraAuditoria.accion).distinct().order_by(BitacoraAuditoria.accion)).all()
+    from app.audit import verificar_cadena
     return render(w, "admin/bitacora.html", {"filas": filas[:50], "hay_mas": len(filas) > 50, "pagina": numero,
-                                              "accion": accion, "acciones": acciones}, seccion="bitacora")
+                                              "accion": accion, "acciones": acciones,
+                                              "integridad": verificar_cadena(w.db)}, seccion="bitacora")
 
 
 @router.get("/envios", response_class=HTMLResponse)

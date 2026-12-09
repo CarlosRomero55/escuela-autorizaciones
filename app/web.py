@@ -169,6 +169,8 @@ def menu(actor: Actor, settings: Settings) -> list[tuple[str, list[tuple[str, st
         grupos.append(("Autorizaciones y recogida", [
             ("campanas", "/admin/campanas", "bi-clipboard-check", "Campañas"),
             ("adultos", "/admin/adultos", "bi-person-check", "Personas autorizadas"),
+            ("alertas", "/admin/alertas", "bi-exclamation-triangle", "Alertas de familias"),
+            ("custodia", "/admin/custodia", "bi-shield-exclamation", "Restricciones de custodia"),
             ("familias", "/admin/familias", "bi-house-heart", "Familias"),
             ("porteria", "/porteria/", "bi-door-open", "Portería"),
         ]))

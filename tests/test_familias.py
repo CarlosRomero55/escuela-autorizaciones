@@ -191,37 +191,49 @@ def test_comprobante_solo_visible_para_la_familia_dueña(app, session_factory):
 
 # ---------- Adultos autorizados ----------
 
+def _foto() -> dict:
+    from app.fotos import ilustracion
+    return {"foto": ("foto.jpg", ilustracion(7), "image/jpeg")}
+
+
 def test_documento_se_guarda_cifrado_y_con_hash(app, session_factory):
     admin = sesion_admin(TestClient(app), session_factory)
     _, alumno, familia, _ = _preparar(admin, session_factory)
     url = _enlace(admin, familia["id"])
     r = TestClient(app).post(f"{url}/adultos", data={
         "alumno_id": str(alumno["id"]),
+        "tipo": "permanente",
         "nombre": "Adulta Ficticia",
         "parentesco": "tía",
         "telefono": "0900000000",
         "documento": "12345678",
-    }, follow_redirects=False)
-    assert r.status_code == 303
+    }, files=_foto(), follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].endswith("/firmar")
 
     with session_factory() as db:
         adulto = db.scalar(select(AdultoAutorizado).where(AdultoAutorizado.nombre == "Adulta Ficticia"))
-        assert adulto.estado == "pendiente"
+        # La escuela no la ve hasta que el representante la firme
+        assert adulto.estado == "por_firmar"
         assert adulto.documento_cifrado is not None
         assert "12345678" not in adulto.documento_cifrado
         assert crypto.descifrar(adulto.documento_cifrado, SETTINGS.encryption_key) == "12345678"
         assert adulto.documento_hash == security.hash_secret("12345678", SETTINGS.token_hmac_key)
+        assert adulto.foto_clave and adulto.foto_sha256
         bitacora = db.scalars(select(BitacoraAuditoria.cambio).where(
-            BitacoraAuditoria.accion == "registrar_adulto")).all()
-        assert all("12345678" not in (c or "") for c in bitacora)
+            BitacoraAuditoria.accion == "solicitar_autorizado")).all()
+        assert bitacora and all("12345678" not in (c or "") for c in bitacora)
 
 
-def test_maximo_dos_adultos_por_alumno(app, session_factory):
+def test_maximo_dos_permanentes_por_alumno_y_los_de_un_dia_no_cuentan(app, session_factory):
     admin = sesion_admin(TestClient(app), session_factory)
     _, alumno, familia, _ = _preparar(admin, session_factory)
     url = _enlace(admin, familia["id"])
     publico = TestClient(app)
-    datos = {"alumno_id": str(alumno["id"]), "parentesco": "tía", "nombre": "Adulta Ficticia"}
-    assert publico.post(f"{url}/adultos", data=datos, follow_redirects=False).status_code == 303
-    assert publico.post(f"{url}/adultos", data=datos, follow_redirects=False).status_code == 303
-    assert publico.post(f"{url}/adultos", data=datos, follow_redirects=False).status_code == 409
+    datos = {"alumno_id": str(alumno["id"]), "tipo": "permanente", "parentesco": "tía",
+             "nombre": "Adulta Ficticia", "documento": "0912345678"}
+    assert publico.post(f"{url}/adultos", data=datos, files=_foto(), follow_redirects=False).status_code == 303
+    assert publico.post(f"{url}/adultos", data=datos, files=_foto(), follow_redirects=False).status_code == 303
+    assert publico.post(f"{url}/adultos", data=datos, files=_foto(), follow_redirects=False).status_code == 409
+    from app.tiempo import TZ_ESCUELA, ahora
+    un_dia = {**datos, "tipo": "un_dia", "fecha": ahora().astimezone(TZ_ESCUELA).date().isoformat()}
+    assert publico.post(f"{url}/adultos", data=un_dia, files=_foto(), follow_redirects=False).status_code == 303

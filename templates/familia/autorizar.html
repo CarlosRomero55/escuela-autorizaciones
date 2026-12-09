@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block titulo %}Autorizar a alguien{% endblock %}
+{% block scripts %}<script src="/static/js/autorizar.js" defer></script>{% endblock %}
+{% block contenido %}
+<p><a href="/f/{{ token }}#alumno-{{ alumno.id }}">← Volver</a></p>
+<h1>¿Quién va a retirar a {{ alumno.nombre.split()[0] }}?</h1>
+
+<form method="post" action="/f/{{ token }}/adultos" enctype="multipart/form-data" class="tarjeta formulario-autorizar" id="form-autorizar">
+  <input type="hidden" name="alumno_id" value="{{ alumno.id }}">
+
+  <fieldset class="opciones-tipo">
+    <legend>¿Por cuánto tiempo?</legend>
+    <label class="opcion-tipo"><input type="radio" name="tipo" value="un_dia" checked>
+      <span><strong>Solo un día</strong> Por ejemplo, hoy lo recoge su tío.</span></label>
+    <label class="opcion-tipo"><input type="radio" name="tipo" value="permanente"{% if not puede_permanente %} disabled{% endif %}>
+      <span><strong>Siempre</strong> {% if puede_permanente %}Un familiar que lo recoge seguido.{% else %}Ya tiene {{ max_adultos }} personas permanentes.{% endif %}</span></label>
+  </fieldset>
+
+  <label id="campo-fecha">Día del retiro
+    <input type="date" name="fecha" value="{{ hoy }}" min="{{ hoy }}" max="{{ max_fecha }}">
+  </label>
+  <label>Nombre completo
+    <input name="nombre" required minlength="3" maxlength="120" autocomplete="off">
+  </label>
+  <label>Parentesco
+    <input name="parentesco" required minlength="2" maxlength="40" placeholder="Tío, abuela, vecina…">
+  </label>
+  <label>Número de cédula
+    <input name="documento" required pattern="[0-9A-Za-z]{6,20}" inputmode="numeric" maxlength="20" autocomplete="off">
+    <span class="ayuda">En portería le pedirán esta cédula. Se guarda cifrada.</span>
+  </label>
+  <label>Teléfono (opcional)
+    <input name="telefono" maxlength="20" inputmode="tel" autocomplete="off">
+  </label>
+
+  <div class="campo-foto">
+    <span class="campo-foto__titulo">Foto de la persona</span>
+    <label class="foto-elegir">
+      <img id="foto-vista" alt="" hidden>
+      <span id="foto-texto">Tomar o elegir foto</span>
+      <input type="file" name="foto" accept="image/jpeg,image/png,image/webp" capture="user" required>
+    </label>
+    <span class="ayuda">De frente y con buena luz. Portería la compara con la cara de quien llega.</span>
+  </div>
+
+  <button type="submit" class="boton">Continuar a firmar</button>
+  <p class="ayuda">En el siguiente paso usted firma la solicitud con la huella o la cara de su celular.</p>
+</form>
+{% endblock %}

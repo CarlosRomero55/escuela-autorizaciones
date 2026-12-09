@@ -14,7 +14,7 @@ from decimal import Decimal
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import crypto, security, services
+from app import crypto, fotos, llaves, security, services
 from app.archivos import crear_almacen
 from app.audit import registrar
 from app.config import Settings
@@ -32,6 +32,7 @@ from app.models import (
     Familia,
     FamiliaAlumno,
     Grado,
+    LlaveAcceso,
     Materia,
     Matricula,
     Nivel,
@@ -43,6 +44,7 @@ from app.models import (
     RangoEscala,
     RepresentanteAlumno,
     RespuestaAutorizacion,
+    RestriccionCustodia,
     Rubrica,
     Salon,
     SalonMateriaDocente,
@@ -51,7 +53,7 @@ from app.models import (
     Usuario,
     UsuarioRol,
 )
-from app.tiempo import TZ_ESCUELA, ahora
+from app.tiempo import TZ_ESCUELA, a_utc, ahora
 
 NOMBRES_NINAS = ["Valentina", "Camila", "Isabella", "Emilia", "Martina", "Sofía", "Renata", "Luciana", "Antonella", "Victoria"]
 NOMBRES_NINOS = ["Mateo", "Santiago", "Sebastián", "Matías", "Nicolás", "Joaquín", "Emiliano", "Benjamín", "Thiago", "Gabriel"]
@@ -294,6 +296,82 @@ def _trabajo_academico(c: _Contexto, salones: list[Salon], periodos: list[Period
     return totales
 
 
+def _identidad_ficticia(c: "_Contexto", parentesco: str = "") -> dict:
+    """Cédula y foto de una persona inventada. Las cédulas empiezan con 99, un código de provincia que
+    no existe en Ecuador, así que nunca coinciden con una persona real. La foto es una ilustración."""
+    cedula = "99" + "".join(c.rng.choice("0123456789") for _ in range(8))
+    n = c.rng.randrange(1, 10_000)
+    genero = fotos.genero_de(parentesco)
+    return {
+        "documento_cifrado": crypto.cifrar(cedula, c.settings.encryption_key),
+        "documento_hash": security.hash_secret(cedula, c.settings.token_hmac_key),
+        "foto_clave": f"{fotos.PREFIJO_ILUSTRACION}{n}:{genero}",
+        "foto_sha256": hashlib.sha256(fotos.ilustracion(n, genero=genero)).hexdigest(),
+    }
+
+
+def _solicitudes_de_demo(c, alumnos, familias, hijos, adultos_de, sofia, momento) -> None:
+    """Solicitudes esperando a la escuela (permanentes y de un solo día, firmadas), una cuya firma ya no
+    coincide porque los datos cambiaron, y una restricción de custodia con una solicitud que choca con ella."""
+    db, rng = c.db, c.rng
+    llave_de: dict[int, LlaveAcceso] = {}
+
+    def llave(familia: Familia) -> LlaveAcceso:
+        if familia.id not in llave_de:
+            k = LlaveAcceso(familia_id=familia.id, credencial_id=f"demo-{familia.id}-{rng.getrandbits(64):x}",
+                            llave_publica="(dato de demostración)", dispositivo="Celular del representante (demo)")
+            db.add(k)
+            db.flush()
+            llave_de[familia.id] = k
+        return llave_de[familia.id]
+
+    def familia_de(alumno: Alumno) -> Familia:
+        return next(f for f in familias if alumno in hijos[f.id])
+
+    def solicitud(alumno: Alumno, nombre: str, parentesco: str, un_dia: bool, identidad: dict | None = None):
+        familia = familia_de(alumno)
+        hoy_local = momento.astimezone(TZ_ESCUELA).date()
+        desde = a_utc(datetime.combine(hoy_local, time(0, 0), TZ_ESCUELA)) if un_dia else momento
+        hasta = a_utc(datetime.combine(hoy_local, time(23, 59), TZ_ESCUELA)) if un_dia else None
+        a = AdultoAutorizado(alumno_id=alumno.id, familia_id=familia.id, nombre=nombre, parentesco=parentesco,
+                             estado="pendiente", temporal=un_dia, vigente_desde=desde, vigente_hasta=hasta,
+                             telefono=f"09{rng.randrange(10**7, 10**8)}", **(identidad or _identidad_ficticia(c, parentesco)))
+        db.add(a)
+        db.flush()
+        a.solicitud_hash = llaves.huella_solicitud(a)
+        a.firmada_en = momento - timedelta(minutes=rng.randrange(5, 240))
+        a.firmada_con = llave(familia).id
+        return a
+
+    candidatos = [a for a in alumnos if len(adultos_de[a.id]) == 2]
+    rng.shuffle(candidatos)
+    for alumno in candidatos[:4]:  # "hoy lo recoge el tío"
+        apellido = familia_de(alumno).nombre_familia.removeprefix("Familia ").split(" ")[0]
+        parentesco = rng.choice(["tío", "tía", "abuela", "vecina"])
+        solicitud(alumno, f"{rng.choice(PARENTESCOS.get(parentesco, PARENTESCOS['tía']))} {apellido}", parentesco, True)
+    # Las personas permanentes que quedaron pendientes en la carga inicial también llegan firmadas
+    for lista in adultos_de.values():
+        for a in lista:
+            if a.estado == "pendiente":
+                a.solicitud_hash = llaves.huella_solicitud(a)
+                a.firmada_en = momento - timedelta(hours=rng.randrange(2, 72))
+                a.firmada_con = llave(familia_de(db.get(Alumno, a.alumno_id))).id
+
+    # Firma que ya no coincide: alguien cambió el nombre directamente después de que la familia firmó
+    alterada = solicitud(candidatos[4], "Rosa Mendieta", "tía", True)
+    alterada.nombre = "Rosa Mendieta Cárdenas"
+
+    # Restricción de custodia, y una solicitud de la familia para esa misma cédula
+    alumno = candidatos[5]
+    apellido = familia_de(alumno).nombre_familia.removeprefix("Familia ").split(" ")[0]
+    identidad = _identidad_ficticia(c, "padre")
+    restringido = f"Ernesto {apellido}"
+    db.add(RestriccionCustodia(alumno_id=alumno.id, nombre=restringido, registrada_por=sofia.id,
+                               documento_cifrado=identidad["documento_cifrado"], documento_hash=identidad["documento_hash"],
+                               respaldo="Medida de protección (documento ficticio de la demo)"))
+    solicitud(alumno, restringido, "padre", True, identidad)
+
+
 def poblar(db: Session, *, settings: Settings, password: str, semilla: int = 2026) -> dict:
     if db.scalar(select(func.count()).select_from(Salon)):
         raise RuntimeError("La base ya tiene datos. Use --reset para borrarla y volver a poblarla.")
@@ -460,11 +538,13 @@ def poblar(db: Session, *, settings: Settings, password: str, semilla: int = 202
             usados.add(nombre)
             adulto = AdultoAutorizado(alumno_id=alumno.id, familia_id=familia.id, estado=estado,
                                       nombre=f"{nombre} {apellido}", parentesco=parentesco,
-                                      validado_por=sofia.id if estado == "validado" else None)
+                                      validado_por=sofia.id if estado == "validado" else None,
+                                      **_identidad_ficticia(c, parentesco))
             db.add(adulto)
             lista.append(adulto)
         adultos_de[alumno.id] = lista
     db.flush()
+    _solicitudes_de_demo(c, alumnos, familias, hijos, adultos_de, sofia, momento)
 
     campanas = []
     for titulo, tipo, destino, dias, descripcion in [

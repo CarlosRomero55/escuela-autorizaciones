@@ -14,8 +14,10 @@ from app.models import AnioLectivo
 from app.ratelimit import RateLimiter
 from app.routers.acceso import router as acceso_router
 from app.routers.admin import router as admin_router
+from app.routers.admin_entregas import router as admin_entregas_router
 from app.routers.admin_html import router as admin_html_router
 from app.routers.clases import router as clases_router
+from app.routers.entregas import router as entregas_router
 from app.routers.familias import api as familias_api
 from app.routers.familias import publico as familias_publico
 from app.routers.portal import router as portal_router
@@ -109,8 +111,8 @@ def create_app(session_factory=None, settings: Settings | None = None) -> FastAP
         return pagina_error(request, mensaje, exc.status_code, "No encontrado" if exc.status_code == 404 else "Aviso")
 
     app.mount("/static", StaticFiles(directory=RAIZ / "static"), name="static")
-    for router in (auth_router, admin_router, familias_api, familias_publico, porteria_api, publico_codigos,
-                   acceso_router, portal_router, clases_router, porteria_web_router, admin_html_router):
+    for router in (auth_router, admin_router, familias_api, entregas_router, familias_publico, porteria_api, publico_codigos,
+                   acceso_router, portal_router, clases_router, porteria_web_router, admin_entregas_router, admin_html_router):
         app.include_router(router)
 
     @app.get("/", include_in_schema=False)

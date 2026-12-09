@@ -35,10 +35,12 @@ def test_poblar_crea_la_escuela_esperada(session_factory):
         # Todos los salones tienen tutor y todas sus materias tienen docente
         assert _contar(db, Salon, Salon.tutor_id.is_(None)) == 0
         assert _contar(db, SalonMateriaDocente, SalonMateriaDocente.docente_id.is_(None)) == 0
-        # Cada alumno tiene un representante validado y a lo sumo dos adultos autorizados
+        # Cada alumno tiene un representante validado y a lo sumo dos adultos autorizados permanentes
+        # (los retiros de un solo día no cuentan para ese límite)
         sin_rep = select(Alumno.id).where(Alumno.id.not_in(select(RepresentanteAlumno.alumno_id)))
         assert db.scalars(sin_rep).all() == []
-        por_alumno = db.execute(select(AdultoAutorizado.alumno_id, func.count()).group_by(AdultoAutorizado.alumno_id)).all()
+        por_alumno = db.execute(select(AdultoAutorizado.alumno_id, func.count())
+                                .where(AdultoAutorizado.temporal.is_(False)).group_by(AdultoAutorizado.alumno_id)).all()
         assert all(c <= 2 for _, c in por_alumno)
         # Hay un usuario por cada rol
         roles = set(db.scalars(select(UsuarioRol.rol)))
@@ -87,3 +89,21 @@ def test_personas_autorizadas_de_un_alumno_tienen_nombres_distintos(session_fact
         for adulto in db.scalars(select(AdultoAutorizado)):
             por_alumno.setdefault(adulto.alumno_id, []).append(adulto.nombre)
     assert all(len(nombres) == len(set(nombres)) for nombres in por_alumno.values())
+
+
+def test_la_demo_trae_solicitudes_para_revisar_y_una_restriccion_de_custodia(session_factory):
+    from app import llaves
+    from app.models import RestriccionCustodia
+    from app.services import restriccion_para
+
+    with session_factory() as db:
+        poblar(db, settings=SETTINGS, password=PASSWORD)
+        pendientes = db.scalars(select(AdultoAutorizado).where(AdultoAutorizado.estado == "pendiente",
+                                                               AdultoAutorizado.firmada_en.is_not(None))).all()
+        assert sum(a.temporal for a in pendientes) >= 4
+        # Exactamente una cuya firma ya no coincide, para mostrar la detección
+        assert sum(not llaves.firma_vigente(a) for a in pendientes) == 1
+        restriccion = db.scalar(select(RestriccionCustodia))
+        assert restriccion and any(restriccion_para(db, a.alumno_id, a.documento_hash) for a in pendientes)
+        # Personas ficticias: cédulas con código de provincia inexistente y fotos ilustradas
+        assert all(a.foto_clave and a.foto_clave.startswith("ilustracion:") for a in pendientes)
