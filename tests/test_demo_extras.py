@@ -99,10 +99,13 @@ def test_avisos_de_salida_en_json(escuela, session_factory, tmp_path):
 
 
 def test_codigo_de_recogida_trae_qr(escuela, session_factory, tmp_path):
-    c, url = _familia_demo(session_factory, tmp_path)
-    html = c.get(url).text
-    form = re.search(r'<form method="post" action="(/f/[^"]+/codigos)".*?</form>', html, re.S)
-    assert form, "la familia de demo debería poder generar un código"
+    # La familia de demo es al azar y algunas aún no tienen a nadie aprobado: se busca una que sí
+    for _ in range(25):
+        c, url = _familia_demo(session_factory, tmp_path)
+        form = re.search(r'<form method="post" action="(/f/[^"]+/codigos)".*?</form>', c.get(url).text, re.S)
+        if form:
+            break
+    assert form, "alguna familia de demo debería poder generar un código"
     campos = dict(re.findall(r'name="(\w+)" value="([^"]*)"', form.group(0)))
     r = c.post(form.group(1), data=campos)
     assert r.status_code == 200
