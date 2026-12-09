@@ -296,6 +296,11 @@ def _trabajo_academico(c: _Contexto, salones: list[Salon], periodos: list[Period
     return totales
 
 
+# Subir cuando la demo necesite datos nuevos (p. ej., v2: fotos, cédulas, solicitudes firmadas y custodia).
+# Al desplegar, una base con datos de una versión anterior se renueva sola (scripts/seed.py --si-hace-falta).
+VERSION_DATOS = 2
+
+
 def _identidad_ficticia(c: "_Contexto", parentesco: str = "") -> dict:
     """Cédula y foto de una persona inventada. Las cédulas empiezan con 99, un código de provincia que
     no existe en Ecuador, así que nunca coinciden con una persona real. La foto es una ilustración."""
@@ -589,7 +594,8 @@ def poblar(db: Session, *, settings: Settings, password: str, semilla: int = 202
     academico = _trabajo_academico(c, salones, periodos, principal, crear_almacen(settings))
 
     registrar(db, usuario_id=None, accion="poblar_demo", entidad="sistema",
-              cambio={"alumnos": len(alumnos), "familias": len(familias), "respuestas": respuestas, **academico})
+              cambio={"version": VERSION_DATOS, "alumnos": len(alumnos), "familias": len(familias),
+                      "respuestas": respuestas, **academico})
     db.commit()
 
     return {

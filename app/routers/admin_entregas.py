@@ -60,6 +60,8 @@ def adultos(estado: str = "pendiente", w: Web = Depends(requiere(GESTION))):
             firma = ("escuela", "Registrada en persona por la escuela")
         elif adulto.estado == "por_firmar":
             firma = ("falta", "El representante todavía no la firma")
+        elif not adulto.solicitud_hash:
+            firma = ("escuela", "Registro anterior a la firma digital")
         elif not llaves.firma_vigente(adulto):
             firma = ("alterada", "Los datos cambiaron después de la firma")
         elif adulto.firma_simulada:

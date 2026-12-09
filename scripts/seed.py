@@ -11,6 +11,7 @@ La contraseña de los usuarios de demo se toma de DEMO_PASSWORD.
 """
 
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
@@ -23,7 +24,7 @@ from alembic.config import Config  # noqa: E402
 
 from app.config import get_settings  # noqa: E402
 from app.db import create_session_factory  # noqa: E402
-from app.seed import poblar  # noqa: E402
+from app.seed import VERSION_DATOS, poblar  # noqa: E402
 
 
 def _que_hacer(settings, dias: int) -> str:
@@ -39,8 +40,14 @@ def _que_hacer(settings, dias: int) -> str:
             return "poblar"
         if not settings.demo_mode:
             return "nada"
-        poblada = db.scalar(select(func.max(BitacoraAuditoria.creada_en)).where(BitacoraAuditoria.accion == "poblar_demo"))
-    return "renovar" if poblada is None or aware(poblada) < ahora() - timedelta(days=dias) else "nada"
+        ultima = db.execute(select(BitacoraAuditoria.creada_en, BitacoraAuditoria.cambio)
+                            .where(BitacoraAuditoria.accion == "poblar_demo")
+                            .order_by(BitacoraAuditoria.id.desc()).limit(1)).first()
+    if ultima is None or aware(ultima.creada_en) < ahora() - timedelta(days=dias):
+        return "renovar"
+    # Datos de una versión anterior de la demo (le faltan cosas que el código nuevo muestra): se renuevan
+    version = json.loads(ultima.cambio or "{}").get("version", 1)
+    return "renovar" if version < VERSION_DATOS else "nada"
 
 
 def main() -> int:
