@@ -7,7 +7,7 @@ name: Mantener despierta la demo
 on:
   schedule:
     - cron: '*/10 13-23 * * 1-6'
-    - cron: '*/10 0 * * 2-7'
+    - cron: '*/10 0 * * 0,2-6'   # 19:00–19:59 de Ecuador, lunes a sábado (en GitHub el domingo es 0, no 7)
   workflow_dispatch:
 
 permissions: {}
